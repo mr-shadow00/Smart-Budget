@@ -1,6 +1,12 @@
 // server/routes/savings.js
 const express = require('express');
 const { load, save, withLock, genId } = require('../db');
+const { computeWallets, commit } = require('../wallets');
+
+// Which wallet the money comes from (deposit) or goes back into (withdraw).
+function cleanMethod(m) {
+  return m === 'cash' ? 'cash' : 'bank';
+}
 
 const router = express.Router();
 
@@ -110,12 +116,15 @@ router.post('/:id/deposit', async (req, res) => {
     return res.status(400).json({ error: 'invalid_amount', message: 'amount must be a positive number' });
   }
   const rounded = Math.round(amount * 100) / 100;
+  const method = cleanMethod((req.body || {}).method);
 
   let updated = null;
+  let blocked = null;
   await withLock((data) => {
     const list = data.savings || [];
     const idx = list.findIndex((g) => g.id === req.params.id);
     if (idx === -1) return;
+    const before = computeWallets(data);
     const goal = list[idx];
     goal.currentAmount = Math.round(((goal.currentAmount || 0) + rounded) * 100) / 100;
     goal.contributions = Array.isArray(goal.contributions) ? goal.contributions : [];
@@ -138,15 +147,18 @@ router.post('/:id/deposit', async (req, res) => {
       category: cat.name,
       date: new Date().toISOString().slice(0, 10),
       note: (note || '').toString().slice(0, 200),
+      method,
       source: 'savings',
       goalId: goal.id,
       createdAt: Date.now()
     });
 
     data.savings = list;
-    save(data);
+    blocked = commit(data, before);
+    if (blocked) updated = null;
   });
 
+  if (blocked) return res.status(400).json({ error: 'insufficient_funds', message: blocked });
   if (!updated) return res.status(404).json({ error: 'not_found' });
   res.json({ goal: updated });
 });
@@ -160,6 +172,7 @@ router.post('/:id/withdraw', async (req, res) => {
     return res.status(400).json({ error: 'invalid_amount', message: 'amount must be a positive number' });
   }
   const rounded = Math.round(amount * 100) / 100;
+  const method = cleanMethod((req.body || {}).method);
 
   let updated = null;
   let insufficientFunds = false;
@@ -167,6 +180,7 @@ router.post('/:id/withdraw', async (req, res) => {
     const list = data.savings || [];
     const idx = list.findIndex((g) => g.id === req.params.id);
     if (idx === -1) return;
+    const before = computeWallets(data);
     const goal = list[idx];
     if (rounded > (goal.currentAmount || 0) + 1e-9) {
       insufficientFunds = true;
@@ -185,13 +199,14 @@ router.post('/:id/withdraw', async (req, res) => {
       category: cat.name,
       date: new Date().toISOString().slice(0, 10),
       note: (note || '').toString().slice(0, 200),
+      method,
       source: 'savings',
       goalId: goal.id,
       createdAt: Date.now()
     });
 
     data.savings = list;
-    save(data);
+    commit(data, before);
   });
 
   if (insufficientFunds) {
@@ -213,7 +228,9 @@ router.post('/:id/withdraw', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   const refund = !!(req.body && req.body.refund);
   let found = false;
+  let blocked = null;
   await withLock((data) => {
+    const walletsBefore = computeWallets(data);
     const before = (data.savings || []).length;
     data.savings = (data.savings || []).filter((g) => g.id !== req.params.id);
     found = data.savings.length < before;
@@ -225,8 +242,14 @@ router.delete('/:id', async (req, res) => {
       );
     }
 
-    save(data);
+    blocked = commit(data, walletsBefore);
   });
+  if (blocked) {
+    return res.status(400).json({
+      error: 'insufficient_funds',
+      message: "Can't delete this goal: you already withdrew and spent some of its money, so a balance would go below zero."
+    });
+  }
   if (!found) return res.status(404).json({ error: 'not_found' });
   res.json({ ok: true });
 });

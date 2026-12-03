@@ -12,7 +12,9 @@ router.get('/export', (req, res) => {
     settings: db.settings,
     categories: db.categories,
     transactions: db.transactions,
-    savings: db.savings || []
+    savings: db.savings || [],
+    loans: db.loans || [],
+    transfers: db.transfers || []
   };
   res.setHeader('Content-Type', 'application/json');
   res.setHeader(
@@ -40,7 +42,7 @@ router.get('/export.csv', (req, res) => {
   const db = load();
   const transactions = (db.transactions || []).slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
-  const header = ['Date', 'Type', 'Category', 'Description', 'Amount', 'Note', 'Source'];
+  const header = ['Date', 'Type', 'Category', 'Description', 'Amount', 'Note', 'Source', 'Method'];
   const rows = transactions.map((t) => [
     t.date || '',
     t.type || '',
@@ -48,7 +50,8 @@ router.get('/export.csv', (req, res) => {
     t.description || '',
     (t.amount || 0).toFixed(2),
     t.note || '',
-    t.source === 'savings' ? 'Savings transfer' : ''
+    t.source === 'savings' ? 'Savings transfer' : '',
+    t.method === 'bank' ? 'Bank' : t.method === 'cash' ? 'Cash' : ''
   ]);
 
   const csv = [header, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n');
@@ -80,6 +83,9 @@ router.post('/import', async (req, res) => {
     // Older backups won't have a "savings" array — default to empty rather
     // than wiping out jars that already exist for no reason.
     data.savings = Array.isArray(body.savings) ? body.savings : (data.savings || []);
+    // Same for loans: backups made before "Owed to Me" existed keep current loans.
+    data.loans = Array.isArray(body.loans) ? body.loans : (data.loans || []);
+    data.transfers = Array.isArray(body.transfers) ? body.transfers : (data.transfers || []);
     if (body.settings && typeof body.settings === 'object') {
       data.settings = { ...data.settings, ...body.settings };
     }

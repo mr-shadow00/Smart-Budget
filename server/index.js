@@ -12,6 +12,8 @@ const categoryRoutes = require('./routes/categories');
 const settingsRoutes = require('./routes/settings');
 const backupRoutes = require('./routes/backup');
 const savingsRoutes = require('./routes/savings');
+const loanRoutes = require('./routes/loans');
+const transferRoutes = require('./routes/transfers');
 
 const PORT = process.env.PORT || 3000;
 
@@ -49,6 +51,8 @@ app.use('/api/categories', requireInitialized, requireAuth, categoryRoutes);
 app.use('/api/settings', requireInitialized, requireAuth, settingsRoutes);
 app.use('/api/backup', requireInitialized, requireAuth, backupRoutes);
 app.use('/api/savings', requireInitialized, requireAuth, savingsRoutes);
+app.use('/api/loans', requireInitialized, requireAuth, loanRoutes);
+app.use('/api/transfers', requireInitialized, requireAuth, transferRoutes);
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 

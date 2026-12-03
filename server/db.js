@@ -37,7 +37,9 @@ function defaultData() {
     },
     categories: DEFAULT_CATEGORIES,
     transactions: [],
-    savings: []
+    savings: [],
+    loans: [],
+    transfers: []
   };
 }
 

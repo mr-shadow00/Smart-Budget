@@ -92,10 +92,12 @@
     settings: { currency: 'USD', theme: 'dark', displayName: 'My Budget' },
     categories: [],
     savings: [],
+    loans: [],
     activeTab: 'home',
     month: (() => { const d = new Date(); return { year: d.getFullYear(), month: d.getMonth() }; })(),
     allTime: false,
     typeFilter: '',
+    methodFilter: '',
     search: '',
     editingCatId: null,
     calendarSelectedDate: null
@@ -257,6 +259,7 @@
     if (tab === 'calendar') loadCalendar();
     if (tab === 'categories') renderCategoryList();
     if (tab === 'saving') loadSaving();
+    if (tab === 'owed') loadOwed();
     if (tab === 'settings') populateSettingsForm();
   }
 
@@ -270,19 +273,73 @@
     const month = state.allTime ? '' : monthKey(state.month.year, state.month.month);
     $('#month-label').textContent = state.allTime ? 'All time' : monthLabel(state.month.year, state.month.month);
 
-    const [summary, txRes] = await Promise.all([
+    const [summary, txRes, trRes, loanRes] = await Promise.all([
       api('/transactions/summary' + (month ? `?month=${month}` : '')),
-      api('/transactions' + buildTxQuery(month))
+      api('/transactions' + buildTxQuery(month)),
+      api('/transfers' + (month ? `?month=${month}` : '')),
+      api('/loans')
     ]);
 
     renderHero(summary);
-    renderTxList(txRes.transactions);
+
+    // Bank<->cash changes show in the ledger only when no filter would hide them.
+    let items = txRes.transactions;
+    if (!state.typeFilter && !state.methodFilter && !state.search) {
+      const changes = trRes.transfers.map((t) => ({ ...t, kind: 'change' }));
+      items = items.concat(changes);
+    }
+
+    // Loans: one row when the money goes out/in, and another when it comes
+    // back / is repaid. They show in the ledger only; they are not income or
+    // expense, so the income and expense totals above are not affected.
+    items = items.concat(loanLedgerEvents(loanRes.loans, month));
+    items.sort((a, b) =>
+      a.date < b.date ? 1 : a.date > b.date ? -1 : (b.createdAt || 0) - (a.createdAt || 0));
+    renderTxList(items);
+  }
+
+  function loanLedgerEvents(loans, month) {
+    if (state.typeFilter) return []; // loans are neither income nor expense
+    const needle = (state.search || '').toLowerCase();
+    const events = [];
+    const add = (loan, phase, date, method, createdAt) => {
+      if (!date) return;
+      if (month && !date.startsWith(month)) return;
+      if (state.methodFilter && method !== state.methodFilter) return;
+      if (needle && !((loan.name || '').toLowerCase().includes(needle)
+        || (loan.description || '').toLowerCase().includes(needle))) return;
+      const borrowed = loan.direction === 'borrowed';
+      // money flows: lent -> out then in; borrowed -> in then out
+      const moneyIn = phase === 'given' ? borrowed : !borrowed;
+      let desc;
+      if (!borrowed) desc = phase === 'given' ? `Lent to ${loan.name}` : `${loan.name} paid back`;
+      else desc = phase === 'given' ? `Borrowed from ${loan.name}` : `Repaid ${loan.name}`;
+      events.push({
+        id: `loan-${loan.id}-${phase}`,
+        kind: 'loan',
+        desc,
+        note: loan.description || '',
+        amount: loan.amount,
+        moneyIn,
+        method,
+        date,
+        createdAt
+      });
+    };
+    for (const l of loans) {
+      add(l, 'given', l.date, l.method, l.createdAt || 0);
+      if (l.paidBack && l.paidBackDate) {
+        add(l, 'settled', l.paidBackDate, l.settleMethod || l.method, (l.createdAt || 0) + 1);
+      }
+    }
+    return events;
   }
 
   function buildTxQuery(month) {
     const params = new URLSearchParams();
     if (month) params.set('month', month);
     if (state.typeFilter) params.set('type', state.typeFilter);
+    if (state.methodFilter) params.set('method', state.methodFilter);
     if (state.search) params.set('q', state.search);
     const qs = params.toString();
     return qs ? `?${qs}` : '';
@@ -293,6 +350,9 @@
     $('#hero-balance').textContent = fmtMoney(summary.balance, cur);
     $('#hero-income').textContent = fmtMoney(summary.income, cur);
     $('#hero-expense').textContent = fmtMoney(summary.expense, cur);
+    state.wallets = { bank: summary.bankBalance, cash: summary.cashBalance };
+    $('#hero-bank').textContent = fmtMoney(summary.bankBalance, cur);
+    $('#hero-cash').textContent = fmtMoney(summary.cashBalance, cur);
     $('#hero-alltime').textContent = fmtMoney(summary.allTimeBalance, cur);
   }
 
@@ -646,12 +706,20 @@
         <div class="tx-icon" style="background:${color}22">${icon}</div>
         <div class="tx-main">
           <div class="tx-desc">${escapeHtml(t.description || t.category || 'Untitled')}</div>
-          <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${isTransfer ? '<span class="tx-transfer-tag">↔ Savings transfer</span>' : ''}</div>
+          <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method)}${isTransfer ? '<span class="tx-transfer-tag">↔ Savings transfer</span>' : ''}</div>
         </div>
         <div class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtMoney(t.amount, cur).replace(/^-/, '')}</div>
       `;
       listEl.appendChild(row);
     });
+  }
+
+  // Small tag showing where the money sits. Older entries have no method,
+  // so they get no tag at all.
+  function methodTag(method) {
+    if (method === 'bank') return '<span class="tx-method-tag bank">🏦 Bank</span>';
+    if (method === 'cash') return '<span class="tx-method-tag cash">💵 Cash</span>';
+    return '';
   }
 
   function groupDateLabel(dateStr) {
@@ -700,6 +768,54 @@
 
       g.items.forEach((t) => {
         newIds.add(t.id);
+        if (t.kind === 'loan') {
+          const row = document.createElement('div');
+          row.className = 'tx-row is-loan';
+          row.style.cursor = 'pointer';
+          row.setAttribute('role', 'button');
+          row.title = 'Open Owed to Me';
+          row.innerHTML = `
+            <div class="tx-icon" style="background:#d98e4a22">🤝</div>
+            <div class="tx-main">
+              <div class="tx-desc">${escapeHtml(t.desc)}</div>
+              <div class="tx-cat"><span class="tx-loan-tag">🤝 Loan</span>${methodTag(t.method)}${t.note ? `<span>${escapeHtml(t.note)}</span>` : ''}</div>
+            </div>
+            <div class="tx-amount ${t.moneyIn ? 'income' : 'expense'}">${t.moneyIn ? '+' : '−'}${fmtMoney(t.amount, state.settings.currency).replace(/^-/, '')}</div>
+            <span class="tx-loan-go" aria-hidden="true">›</span>
+          `;
+          row.addEventListener('click', () => setActiveTab('owed'));
+          groupEl.appendChild(row);
+          return;
+        }
+        if (t.kind === 'change') {
+          const toCash = t.to === 'cash';
+          const row = document.createElement('div');
+          row.className = 'tx-row is-transfer';
+          row.innerHTML = `
+            <div class="tx-icon" style="background:#6b7a8f22">🔄</div>
+            <div class="tx-main">
+              <div class="tx-desc">${toCash ? 'Bank → Cash' : 'Cash → Bank'}</div>
+              <div class="tx-cat"><span class="tx-transfer-tag">↔ Change</span>${t.note ? `<span>${escapeHtml(t.note)}</span>` : ''}</div>
+            </div>
+            <div class="tx-amount change">${fmtMoney(t.amount, state.settings.currency).replace(/^-/, '')}</div>
+            <button class="tx-delete-btn" aria-label="Delete change" title="Delete change">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M5 7h14M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2m2 0v13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7h10Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          `;
+          row.querySelector('.tx-delete-btn').addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (!confirm('Delete this change? Your bank and cash balances will go back to how they were.')) return;
+            try {
+              await api(`/transfers/${t.id}`, { method: 'DELETE' });
+              toast('Change deleted');
+              loadHome();
+            } catch (err) {
+              toast(err.message || 'Could not delete.');
+            }
+          });
+          groupEl.appendChild(row);
+          return;
+        }
         const cat = findCategory(t.category, t.type);
         const isTransfer = t.source === 'savings';
         const icon = cat ? cat.icon : (t.type === 'income' ? '💰' : '🧾');
@@ -715,7 +831,7 @@
           <div class="tx-icon" style="background:${color}22">${icon}</div>
           <div class="tx-main">
             <div class="tx-desc">${escapeHtml(t.description || t.category || 'Untitled')}</div>
-            <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${isTransfer ? '<span class="tx-transfer-tag">↔ Savings transfer</span>' : ''}${hasNote ? '<span class="tx-note-dot">🗒️ Note</span>' : ''}</div>
+            <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method)}${isTransfer ? '<span class="tx-transfer-tag">↔ Savings transfer</span>' : ''}${hasNote ? '<span class="tx-note-dot">🗒️ Note</span>' : ''}</div>
           </div>
           <div class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtMoney(t.amount, state.settings.currency).replace(/^-/, '')}</div>
           <button class="tx-delete-btn" aria-label="Delete entry" title="Delete entry">
@@ -963,6 +1079,10 @@
     $('#goal-deposit-modal-error').textContent = '';
     $('#goal-deposit-currency-symbol').textContent = CURRENCY_SYMBOLS[state.settings.currency] || state.settings.currency;
     $('#goal-deposit-save-btn').textContent = isWithdraw ? 'Withdraw' : 'Add money';
+    $('#goal-deposit-method-label').textContent = isWithdraw ? 'Put it into' : 'Take it from';
+    $('#goal-deposit-amount-label').textContent = isWithdraw ? 'Amount to withdraw' : 'Amount to add';
+    setSegMethod('#goal-deposit-method-seg', 'bank');
+    showWalletHint('#goal-deposit-modal-backdrop');
     $('#goal-deposit-modal-backdrop').classList.add('open');
     setTimeout(() => $('#goal-deposit-amount').focus(), 60);
   }
@@ -977,7 +1097,7 @@
     const isWithdraw = depositMode === 'withdraw';
     try {
       const endpoint = isWithdraw ? `/savings/${depositingGoalId}/withdraw` : `/savings/${depositingGoalId}/deposit`;
-      const res = await api(endpoint, { method: 'POST', body: { amount } });
+      const res = await api(endpoint, { method: 'POST', body: { amount, method: getSegMethod('#goal-deposit-method-seg') } });
       const idx = state.savings.findIndex((g) => g.id === depositingGoalId);
       if (idx !== -1) state.savings[idx] = res.goal;
       closeDepositModal();
@@ -1075,6 +1195,196 @@
     }
   }
 
+  /* ============== loan tab (money lent to / borrowed from people) ============== */
+  async function loadOwed() {
+    const res = await api('/loans');
+    state.loans = res.loans;
+    renderOwed(res.outstanding, res.owedByMe);
+  }
+
+  function fmtLoanDate(dateStr) {
+    if (!dateStr) return '';
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+      .format(new Date(y, m - 1, d));
+  }
+
+  function renderOwed(outstanding, owedByMe) {
+    const cur = state.settings.currency;
+    $('#owed-total').textContent = fmtMoney(outstanding, cur);
+    $('#owe-total').textContent = fmtMoney(owedByMe || 0, cur);
+
+    const listEl = $('#owed-list');
+    const emptyEl = $('#owed-empty');
+    listEl.innerHTML = '';
+
+    if (!state.loans.length) {
+      emptyEl.classList.add('show');
+      $('#owed-summary').style.display = 'none';
+      $('#owe-summary').style.display = 'none';
+      return;
+    }
+    emptyEl.classList.remove('show');
+    $('#owed-summary').style.display = '';
+    $('#owe-summary').style.display = '';
+
+    state.loans.forEach((loan) => {
+      const borrowed = loan.direction === 'borrowed';
+      const row = document.createElement('div');
+      row.className = 'owed-card' + (loan.paidBack ? ' is-paid' : '');
+      const initial = escapeHtml((loan.name || '?').trim().charAt(0).toUpperCase());
+      const verb = borrowed ? 'Borrowed' : 'Lent';
+      const doneVerb = borrowed ? 'Repaid' : 'Paid back';
+      const dateLine = loan.paidBack
+        ? `${verb} ${fmtLoanDate(loan.date)} · ${doneVerb} ${fmtLoanDate(loan.paidBackDate)}`
+        : `${verb} ${fmtLoanDate(loan.date)}`;
+      const dirTag = borrowed
+        ? '<span class="loan-dir-tag borrowed">You owe</span>'
+        : '<span class="loan-dir-tag">They owe you</span>';
+      row.innerHTML = `
+        <div class="owed-avatar">${initial}</div>
+        <div class="owed-main">
+          <div class="owed-name">${escapeHtml(loan.name)}</div>
+          <div class="owed-meta">${dirTag}${methodTag(loan.method)}<span>${escapeHtml(dateLine)}</span></div>
+          ${loan.description ? `<div class="owed-desc">${escapeHtml(loan.description)}</div>` : ''}
+        </div>
+        <div class="owed-side">
+          <div class="owed-amount">${fmtMoney(loan.amount, cur)}</div>
+          <div class="owed-actions">
+            ${loan.paidBack
+              ? `<span class="owed-paid-badge">✓ ${doneVerb}</span><button type="button" class="owed-link-btn owed-undo-btn">Undo</button>`
+              : `<button type="button" class="owed-paid-btn">${borrowed ? 'I repaid' : 'Paid back'}</button>`}
+            <button type="button" class="owed-delete-btn" aria-label="Delete loan" title="Delete loan">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M5 7h14M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2m2 0v13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7h10Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+      `;
+
+      const paidBtn = row.querySelector('.owed-paid-btn');
+      if (paidBtn) paidBtn.addEventListener('click', () => openSettleModal(loan));
+      const undoBtn = row.querySelector('.owed-undo-btn');
+      if (undoBtn) undoBtn.addEventListener('click', () => markLoanUnpaid(loan));
+      row.querySelector('.owed-delete-btn').addEventListener('click', () => deleteLoan(loan));
+      listEl.appendChild(row);
+    });
+  }
+
+  /* ---- settle (paid back / repaid) modal: pick which wallet ---- */
+  let settlingLoan = null;
+  function openSettleModal(loan) {
+    settlingLoan = loan;
+    const borrowed = loan.direction === 'borrowed';
+    $('#settle-modal-error').textContent = '';
+    $('#settle-modal-title').textContent = borrowed ? `Repay ${loan.name}` : `${loan.name} paid back`;
+    $('#settle-method-label').textContent = borrowed ? 'Pay it from' : 'Money goes into';
+    $('#settle-save-btn').textContent = borrowed ? 'Confirm repayment' : 'Confirm paid back';
+    setSegMethod('#settle-method-seg', loan.method === 'cash' ? 'cash' : 'bank');
+    $('#settle-modal-backdrop').classList.add('open');
+    showWalletHint('#settle-modal-backdrop');
+  }
+  function closeSettleModal() { $('#settle-modal-backdrop').classList.remove('open'); settlingLoan = null; }
+
+  async function confirmSettle() {
+    const loan = settlingLoan;
+    if (!loan) return;
+    const method = getSegMethod('#settle-method-seg');
+    try {
+      await api(`/loans/${loan.id}/paid`, { method: 'POST', body: { method } });
+      closeSettleModal();
+      const amt = fmtMoney(loan.amount, state.settings.currency);
+      toast(loan.direction === 'borrowed'
+        ? `${amt} repaid to ${loan.name}`
+        : `${amt} from ${loan.name} is back in your ${method}`);
+      await loadOwed();
+    } catch (err) {
+      $('#settle-modal-error').textContent = err.message || 'Could not update this loan.';
+    }
+  }
+
+  async function markLoanUnpaid(loan) {
+    try {
+      await api(`/loans/${loan.id}/unpaid`, { method: 'POST' });
+      toast('Marked as not settled yet');
+      await loadOwed();
+    } catch (err) {
+      toast(err.message || 'Could not update this loan.');
+    }
+  }
+
+  async function deleteLoan(loan) {
+    const msg = loan.paidBack
+      ? `Delete the record of the loan with ${loan.name}? This cannot be undone.`
+      : `Delete the loan with ${loan.name}? It is not settled yet, so the money will go back to how it was before the loan. This cannot be undone.`;
+    if (!confirm(msg)) return;
+    try {
+      await api(`/loans/${loan.id}`, { method: 'DELETE' });
+      toast('Loan deleted');
+      await loadOwed();
+    } catch (err) {
+      toast(err.message || 'Could not delete this loan.');
+    }
+  }
+
+  /* ---- new loan modal ---- */
+  function openLoanModal() {
+    $('#loan-modal-error').textContent = '';
+    $('#loan-name').value = '';
+    $('#loan-amount').value = '';
+    $('#loan-description').value = '';
+    $('#loan-date').value = todayStr();
+    setSegMethod('#loan-method-seg', 'bank');
+    $$('#loan-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.dir === 'lent'));
+    applyLoanDirection();
+    showWalletHint('#loan-modal-backdrop');
+    $('#loan-currency-symbol').textContent = CURRENCY_SYMBOLS[state.settings.currency] || state.settings.currency;
+    $('#loan-modal-backdrop').classList.add('open');
+    setTimeout(() => $('#loan-name').focus(), 60);
+  }
+  function getLoanDirection() {
+    const a = $('#loan-direction-seg .seg-btn.active');
+    return a ? a.dataset.dir : 'lent';
+  }
+  function applyLoanDirection() {
+    const borrowed = getLoanDirection() === 'borrowed';
+    $('#loan-name-label').textContent = borrowed ? 'Borrowed from' : 'Lent to';
+    $('#loan-method-label').textContent = borrowed ? 'Money came into' : 'Take it from';
+    $('#loan-save-btn').textContent = borrowed ? 'Save loan (I owe)' : 'Save loan (they owe me)';
+  }
+  function closeLoanModal() { $('#loan-modal-backdrop').classList.remove('open'); }
+
+  async function saveLoan() {
+    const amount = parseFloat($('#loan-amount').value);
+    const body = {
+      name: $('#loan-name').value.trim(),
+      amount,
+      description: $('#loan-description').value.trim(),
+      date: $('#loan-date').value,
+      method: getSegMethod('#loan-method-seg'),
+      direction: getLoanDirection()
+    };
+    if (!body.name) {
+      $('#loan-modal-error').textContent = 'Enter the name of the person.';
+      return;
+    }
+    if (!amount || amount <= 0) {
+      $('#loan-modal-error').textContent = 'Enter an amount greater than zero.';
+      return;
+    }
+    if (!body.date) {
+      $('#loan-modal-error').textContent = 'Pick a date.';
+      return;
+    }
+    try {
+      await api('/loans', { method: 'POST', body });
+      closeLoanModal();
+      toast(body.direction === 'borrowed' ? 'Loan recorded — added to your balance' : 'Loan recorded — taken off your balance');
+      await loadOwed();
+    } catch (err) {
+      $('#loan-modal-error').textContent = err.message || 'Could not save loan.';
+    }
+  }
+
   /* ============== settings tab ============== */
   function populateSettingsForm() {
     const sel = $('#setting-currency');
@@ -1096,6 +1406,9 @@
     $('#tx-modal-error').textContent = '';
 
     setTxType('expense');
+    setSegMethod('#tx-method-seg', 'bank');
+    $$('#tx-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.dir === 'bank-cash'));
+    showWalletHint('#tx-modal-backdrop');
 
     $('#tx-amount').value = '';
     $('#tx-description').value = '';
@@ -1138,21 +1451,76 @@
     wrap.appendChild(addChip);
   }
 
+  // Shared by the entry sheet and the loan sheet: highlights the chosen
+  // Bank/Cash option and reads it back.
+  /* ---- available bank/cash balances shown inside forms ---- */
+  async function showWalletHint(modalSel) {
+    try {
+      const sum = await api('/transactions/summary');
+      state.wallets = { bank: sum.bankBalance, cash: sum.cashBalance };
+      const cur = state.settings.currency;
+      $$(modalSel + ' .wallet-hint').forEach((el) => {
+        el.textContent = `Available: 🏦 ${fmtMoney(sum.bankBalance, cur)} · 💵 ${fmtMoney(sum.cashBalance, cur)}`;
+      });
+    } catch (e) { /* hint is optional */ }
+  }
+
+  function setSegMethod(segSelector, method) {
+    $$(segSelector + ' .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.method === method));
+  }
+  function getSegMethod(segSelector) {
+    const active = $(segSelector + ' .seg-btn.active');
+    return active ? active.dataset.method : 'bank';
+  }
+
   function setTxType(type) {
     $$('#tx-type-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === type));
-    renderTxCategoryChips(type, selectedTxCategory);
+    const isChange = type === 'change';
+    $('#tx-direction-seg').classList.toggle('hidden', !isChange);
+    $('#tx-method-seg').classList.toggle('hidden', isChange);
+    // Show the "Available" line only once: under the direction pill in
+    // Change mode, under the Bank/Cash pill otherwise.
+    $('#tx-change-hint').classList.toggle('hidden', !isChange);
+    $('#tx-wallet-hint').classList.toggle('hidden', isChange);
+    $('#tx-regular-fields').classList.toggle('hidden', isChange);
+    $('#tx-modal-title').textContent = isChange ? 'Change bank ⇄ cash' : 'New entry';
+    $('#tx-save-btn').textContent = isChange ? 'Save change' : 'Save entry';
+    if (!isChange) renderTxCategoryChips(type, selectedTxCategory);
   }
 
   async function saveTx() {
     const amount = parseFloat($('#tx-amount').value);
     const type = $('#tx-type-seg .seg-btn.active').dataset.type;
+    if (type === 'change') {
+      if (!amount || amount <= 0) {
+        $('#tx-modal-error').textContent = 'Enter an amount greater than zero.';
+        return;
+      }
+      const date = $('#tx-date').value;
+      if (!date) {
+        $('#tx-modal-error').textContent = 'Pick a date.';
+        return;
+      }
+      const dir = $('#tx-direction-seg .seg-btn.active').dataset.dir;
+      const [from, to] = dir.split('-');
+      try {
+        await api('/transfers', { method: 'POST', body: { from, to, amount, date, note: $('#tx-note').value.trim() } });
+        closeTxModal();
+        toast('Money moved');
+        loadHome();
+      } catch (err) {
+        $('#tx-modal-error').textContent = err.message || 'Could not save change.';
+      }
+      return;
+    }
     const body = {
       type,
       amount,
       description: $('#tx-description').value.trim(),
       category: selectedTxCategory || '',
       date: $('#tx-date').value,
-      note: $('#tx-note').value.trim()
+      note: $('#tx-note').value.trim(),
+      method: getSegMethod('#tx-method-seg')
     };
     if (!amount || amount <= 0) {
       $('#tx-modal-error').textContent = 'Enter an amount greater than zero.';
@@ -1359,6 +1727,15 @@
       loadHome();
     });
 
+    $('#method-filter').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      $$('#method-filter .seg-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.methodFilter = btn.dataset.method;
+      loadHome();
+    });
+
     let searchDebounce = null;
     $('#search-input').addEventListener('input', (e) => {
       clearTimeout(searchDebounce);
@@ -1377,7 +1754,47 @@
       if (!btn) return;
       setTxType(btn.dataset.type);
     });
+    $('#tx-direction-seg').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      $$('#tx-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    });
     $('#tx-save-btn').addEventListener('click', saveTx);
+    $('#tx-method-seg').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      setSegMethod('#tx-method-seg', btn.dataset.method);
+    });
+
+    // owed to me (loans)
+    $('#add-loan-btn').addEventListener('click', openLoanModal);
+    $('#loan-modal-close').addEventListener('click', closeLoanModal);
+    $('#loan-modal-backdrop').addEventListener('click', (e) => { if (e.target.id === 'loan-modal-backdrop') closeLoanModal(); });
+    $('#loan-method-seg').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      setSegMethod('#loan-method-seg', btn.dataset.method);
+    });
+    $('#loan-direction-seg').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      $$('#loan-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      applyLoanDirection();
+    });
+    $('#loan-save-btn').addEventListener('click', saveLoan);
+    $('#settle-modal-close').addEventListener('click', closeSettleModal);
+    $('#settle-modal-backdrop').addEventListener('click', (e) => { if (e.target.id === 'settle-modal-backdrop') closeSettleModal(); });
+    $('#settle-method-seg').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      setSegMethod('#settle-method-seg', btn.dataset.method);
+    });
+    $('#settle-save-btn').addEventListener('click', confirmSettle);
+    $('#goal-deposit-method-seg').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      setSegMethod('#goal-deposit-method-seg', btn.dataset.method);
+    });
 
     // category modal
     $('#cat-type-seg').addEventListener('click', (e) => {

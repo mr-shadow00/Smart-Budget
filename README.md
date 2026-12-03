@@ -180,3 +180,12 @@ Open `http://localhost:3000`. Data is stored in a `data` folder inside the proje
 | I forgot my PIN | The app has no PIN reset. Keep your PIN somewhere safe, and keep regular backups. |
 | The port is already in use | Another app uses `8090`. Change the first number in the `ports` entry. |
 | Amounts show the wrong currency | Change the currency under **Settings**. |
+
+## Bank / Cash, Change and Loan
+
+- **Bank and Cash balances** are shown above the all-time balance on the home card. Bank + Cash = all-time balance. Entries from before the Bank/Cash option existed count as bank.
+- **Change** (in the + menu): move money between bank and cash. It is not income or expense.
+- **Savings**: every deposit and withdrawal picks Bank or Cash.
+- **Loan** tab: record a loan you gave (they owe you) or took (you owe them), each with Bank/Cash. When it is settled you choose which wallet the money goes into / comes out of.
+- **No negative money**: bank, cash and the all-time balance can never go below zero. Anything that would do that (spending, moving, saving, lending, repaying, or deleting an entry whose money was already spent) is refused with a message. "Balance this period" can still be negative.
+- Changes and loans are included in the JSON backup.

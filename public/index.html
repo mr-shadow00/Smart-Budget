@@ -56,6 +56,7 @@
         <button class="tab-btn" data-tab="calendar">Calendar</button>
         <button class="tab-btn" data-tab="categories">Categories</button>
         <button class="tab-btn" data-tab="saving">Saving</button>
+        <button class="tab-btn" data-tab="owed">Loan</button>
         <button class="tab-btn" data-tab="settings">Settings</button>
       </nav>
       <button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">
@@ -88,9 +89,10 @@
                   <span class="hero-stat-value" id="hero-expense">$0.00</span>
                 </div>
               </div>
-              <div class="hero-foot">
-                <span>All-time balance</span>
-                <span id="hero-alltime">$0.00</span>
+              <div class="hero-foot hero-wallets">
+                <div class="hero-foot-row"><span>🏦 Bank</span><span id="hero-bank">$0.00</span></div>
+                <div class="hero-foot-row"><span>💵 Cash</span><span id="hero-cash">$0.00</span></div>
+                <div class="hero-foot-row hero-foot-total"><span>All-time balance</span><span id="hero-alltime">$0.00</span></div>
               </div>
               <div class="perforation" aria-hidden="true"></div>
             </div>
@@ -116,6 +118,11 @@
                 <button class="seg-btn active" data-type="">All</button>
                 <button class="seg-btn" data-type="income">Income</button>
                 <button class="seg-btn" data-type="expense">Expense</button>
+              </div>
+              <div class="seg" id="method-filter">
+                <button class="seg-btn active" data-method="">All</button>
+                <button class="seg-btn" data-method="bank">Bank</button>
+                <button class="seg-btn" data-method="cash">Cash</button>
               </div>
               <input type="search" id="search-input" class="search-input" placeholder="Search…" />
             </div>
@@ -253,6 +260,28 @@
         </div>
       </section>
 
+      <!-- ---- LOAN TAB ---- -->
+      <section class="tab-pane" id="pane-owed">
+        <div class="section-title">Loan</div>
+        <p class="muted-note">Money you lent out or borrowed. A loan you gave comes out of your bank or cash until it is paid back; a loan you took goes in until you repay it.</p>
+
+        <div class="owed-summary" id="owed-summary">
+          <span class="owed-summary-label">They owe you</span>
+          <span class="owed-summary-value" id="owed-total">$0.00</span>
+        </div>
+        <div class="owed-summary" id="owe-summary">
+          <span class="owed-summary-label">You owe</span>
+          <span class="owed-summary-value" id="owe-total">$0.00</span>
+        </div>
+
+        <div id="owed-list" class="owed-list"></div>
+        <div id="owed-empty" class="empty-state">
+          <div class="empty-emoji">🤝</div>
+          <p>No loans right now.<br>Record money you lent or borrowed to keep track of it.</p>
+        </div>
+        <button class="btn btn-secondary full-width" id="add-loan-btn">+ New loan</button>
+      </section>
+
       <!-- ---- SETTINGS TAB ---- -->
       <section class="tab-pane" id="pane-settings">
         <div class="section-title">Settings</div>
@@ -335,6 +364,12 @@
           <span class="bn-label">Saving</span>
         </span>
       </button>
+      <button class="bn-btn" data-tab="owed">
+        <span class="bn-pill">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 3v18M16.5 7.5C16 6.2 14.3 5.5 12 5.5c-2.6 0-4.2 1.1-4.2 2.8 0 4 8.7 1.8 8.7 6 0 1.8-1.8 3.2-4.5 3.2-2.4 0-4.2-.8-4.8-2.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="bn-label">Loan</span>
+        </span>
+      </button>
       <button class="bn-btn" data-tab="settings">
         <span class="bn-pill">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 13a7.97 7.97 0 0 0 0-2l2-1.5-2-3.4-2.3.9a8 8 0 0 0-1.7-1l-.4-2.4h-4l-.4 2.4a8 8 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.5a8 8 0 0 0 0 2l-2 1.5 2 3.4 2.3-.9a8 8 0 0 0 1.7 1l.4 2.4h4l.4-2.4a8 8 0 0 0 1.7-1l2.3.9 2-3.4-2-1.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
@@ -357,7 +392,20 @@
     <div class="seg" id="tx-type-seg">
       <button class="seg-btn active" data-type="expense">Expense</button>
       <button class="seg-btn" data-type="income">Income</button>
+      <button class="seg-btn" data-type="change">Change</button>
     </div>
+
+    <div class="seg hidden" id="tx-direction-seg">
+      <button class="seg-btn active" data-dir="bank-cash">🏦 Bank → 💵 Cash</button>
+      <button class="seg-btn" data-dir="cash-bank">💵 Cash → 🏦 Bank</button>
+    </div>
+    <div class="wallet-hint" id="tx-change-hint"></div>
+
+    <div class="seg" id="tx-method-seg">
+      <button class="seg-btn active" data-method="bank">Bank</button>
+      <button class="seg-btn" data-method="cash">Cash</button>
+    </div>
+    <div class="wallet-hint" id="tx-wallet-hint"></div>
 
     <label class="field-label">Amount</label>
     <div class="amount-input-wrap">
@@ -365,11 +413,13 @@
       <input type="number" id="tx-amount" class="amount-input" inputmode="decimal" placeholder="0.00" step="0.01" min="0" />
     </div>
 
-    <label class="field-label">Description</label>
-    <input type="text" id="tx-description" class="text-input" maxlength="200" placeholder="e.g. Groceries at Lulu" />
+    <div id="tx-regular-fields">
+      <label class="field-label">Description</label>
+      <input type="text" id="tx-description" class="text-input" maxlength="200" placeholder="e.g. Groceries at Lulu" />
 
-    <label class="field-label">Category</label>
-    <div id="tx-category-chips" class="chip-row"></div>
+      <label class="field-label">Category</label>
+      <div id="tx-category-chips" class="chip-row"></div>
+    </div>
 
     <label class="field-label">Date</label>
     <input type="date" id="tx-date" class="text-input" />
@@ -462,7 +512,14 @@
       <button class="icon-btn" id="goal-deposit-modal-close" aria-label="Close">✕</button>
     </div>
 
-    <label class="field-label">Amount to add</label>
+    <label class="field-label" id="goal-deposit-method-label">Take it from</label>
+    <div class="seg" id="goal-deposit-method-seg">
+      <button class="seg-btn active" data-method="bank">🏦 Bank</button>
+      <button class="seg-btn" data-method="cash">💵 Cash</button>
+    </div>
+    <div class="wallet-hint"></div>
+
+    <label class="field-label" id="goal-deposit-amount-label">Amount to add</label>
     <div class="amount-input-wrap">
       <span id="goal-deposit-currency-symbol" class="amount-symbol">$</span>
       <input type="number" id="goal-deposit-amount" class="amount-input" inputmode="decimal" placeholder="0.00" step="0.01" min="0" />
@@ -472,6 +529,71 @@
 
     <div class="modal-actions">
       <button class="btn btn-primary full-width" id="goal-deposit-save-btn">Log deposit</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== LOAN MODAL ===================== -->
+<div class="modal-backdrop" id="loan-modal-backdrop">
+  <div class="modal-sheet" id="loan-modal">
+    <div class="modal-handle"></div>
+    <div class="modal-header">
+      <h2>New loan</h2>
+      <button class="icon-btn" id="loan-modal-close" aria-label="Close">✕</button>
+    </div>
+
+    <div class="seg" id="loan-direction-seg">
+      <button class="seg-btn active" data-dir="lent">I gave a loan</button>
+      <button class="seg-btn" data-dir="borrowed">I took a loan</button>
+    </div>
+
+    <label class="field-label" id="loan-method-label">Take it from</label>
+    <div class="seg" id="loan-method-seg">
+      <button class="seg-btn active" data-method="bank">🏦 Bank</button>
+      <button class="seg-btn" data-method="cash">💵 Cash</button>
+    </div>
+    <div class="wallet-hint"></div>
+
+    <label class="field-label" id="loan-name-label">Lent to</label>
+    <input type="text" id="loan-name" class="text-input" maxlength="60" placeholder="Name of the person" />
+
+    <label class="field-label">Amount</label>
+    <div class="amount-input-wrap">
+      <span id="loan-currency-symbol" class="amount-symbol">$</span>
+      <input type="number" id="loan-amount" class="amount-input" inputmode="decimal" placeholder="0.00" step="0.01" min="0" />
+    </div>
+
+    <label class="field-label">Description <span class="optional-tag">optional</span></label>
+    <input type="text" id="loan-description" class="text-input" maxlength="300" placeholder="e.g. For his shop rent" />
+
+    <label class="field-label">Date</label>
+    <input type="date" id="loan-date" class="text-input" />
+
+    <div id="loan-modal-error" class="auth-error"></div>
+
+    <div class="modal-actions">
+      <button class="btn btn-primary full-width" id="loan-save-btn">Save loan</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== SETTLE LOAN MODAL ===================== -->
+<div class="modal-backdrop" id="settle-modal-backdrop">
+  <div class="modal-sheet" id="settle-modal">
+    <div class="modal-handle"></div>
+    <div class="modal-header">
+      <h2 id="settle-modal-title">Paid back</h2>
+      <button class="icon-btn" id="settle-modal-close" aria-label="Close">✕</button>
+    </div>
+    <label class="field-label" id="settle-method-label">Money goes into</label>
+    <div class="seg" id="settle-method-seg">
+      <button class="seg-btn active" data-method="bank">🏦 Bank</button>
+      <button class="seg-btn" data-method="cash">💵 Cash</button>
+    </div>
+    <div class="wallet-hint"></div>
+    <div id="settle-modal-error" class="auth-error"></div>
+    <div class="modal-actions">
+      <button class="btn btn-primary full-width" id="settle-save-btn">Confirm</button>
     </div>
   </div>
 </div>
