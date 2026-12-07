@@ -90,8 +90,8 @@
                 </div>
               </div>
               <div class="hero-foot hero-wallets">
-                <div class="hero-foot-row"><span>🏦 Bank</span><span id="hero-bank">$0.00</span></div>
                 <div class="hero-foot-row"><span>💵 Cash</span><span id="hero-cash">$0.00</span></div>
+                <div class="hero-foot-row"><span>🏦 Bank</span><span id="hero-bank">$0.00</span></div>
                 <div class="hero-foot-row hero-foot-total"><span>All-time balance</span><span id="hero-alltime">$0.00</span></div>
               </div>
               <div class="perforation" aria-hidden="true"></div>
@@ -121,8 +121,8 @@
               </div>
               <div class="seg" id="method-filter">
                 <button class="seg-btn active" data-method="">All</button>
-                <button class="seg-btn" data-method="bank">Bank</button>
                 <button class="seg-btn" data-method="cash">Cash</button>
+                <button class="seg-btn" data-method="bank">Bank</button>
               </div>
               <input type="search" id="search-input" class="search-input" placeholder="Search…" />
             </div>
@@ -396,14 +396,14 @@
     </div>
 
     <div class="seg hidden" id="tx-direction-seg">
-      <button class="seg-btn active" data-dir="bank-cash">🏦 Bank → 💵 Cash</button>
-      <button class="seg-btn" data-dir="cash-bank">💵 Cash → 🏦 Bank</button>
+      <button class="seg-btn active" data-dir="cash-bank">💵 Cash → 🏦 Bank</button>
+      <button class="seg-btn" data-dir="bank-cash">🏦 Bank → 💵 Cash</button>
     </div>
     <div class="wallet-hint" id="tx-change-hint"></div>
 
     <div class="seg" id="tx-method-seg">
-      <button class="seg-btn active" data-method="bank">Bank</button>
-      <button class="seg-btn" data-method="cash">Cash</button>
+      <button class="seg-btn active" data-method="cash">Cash</button>
+      <button class="seg-btn" data-method="bank">Bank</button>
     </div>
     <div class="wallet-hint" id="tx-wallet-hint"></div>
 
@@ -514,8 +514,8 @@
 
     <label class="field-label" id="goal-deposit-method-label">Take it from</label>
     <div class="seg" id="goal-deposit-method-seg">
-      <button class="seg-btn active" data-method="bank">🏦 Bank</button>
-      <button class="seg-btn" data-method="cash">💵 Cash</button>
+      <button class="seg-btn active" data-method="cash">💵 Cash</button>
+      <button class="seg-btn" data-method="bank">🏦 Bank</button>
     </div>
     <div class="wallet-hint"></div>
 
@@ -549,8 +549,8 @@
 
     <label class="field-label" id="loan-method-label">Take it from</label>
     <div class="seg" id="loan-method-seg">
-      <button class="seg-btn active" data-method="bank">🏦 Bank</button>
-      <button class="seg-btn" data-method="cash">💵 Cash</button>
+      <button class="seg-btn active" data-method="cash">💵 Cash</button>
+      <button class="seg-btn" data-method="bank">🏦 Bank</button>
     </div>
     <div class="wallet-hint"></div>
 
@@ -587,8 +587,8 @@
     </div>
     <label class="field-label" id="settle-method-label">Money goes into</label>
     <div class="seg" id="settle-method-seg">
-      <button class="seg-btn active" data-method="bank">🏦 Bank</button>
-      <button class="seg-btn" data-method="cash">💵 Cash</button>
+      <button class="seg-btn active" data-method="cash">💵 Cash</button>
+      <button class="seg-btn" data-method="bank">🏦 Bank</button>
     </div>
     <div class="wallet-hint"></div>
     <div id="settle-modal-error" class="auth-error"></div>

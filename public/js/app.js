@@ -1081,7 +1081,7 @@
     $('#goal-deposit-save-btn').textContent = isWithdraw ? 'Withdraw' : 'Add money';
     $('#goal-deposit-method-label').textContent = isWithdraw ? 'Put it into' : 'Take it from';
     $('#goal-deposit-amount-label').textContent = isWithdraw ? 'Amount to withdraw' : 'Amount to add';
-    setSegMethod('#goal-deposit-method-seg', 'bank');
+    setSegMethod('#goal-deposit-method-seg', 'cash');
     showWalletHint('#goal-deposit-modal-backdrop');
     $('#goal-deposit-modal-backdrop').classList.add('open');
     setTimeout(() => $('#goal-deposit-amount').focus(), 60);
@@ -1279,7 +1279,7 @@
     $('#settle-modal-title').textContent = borrowed ? `Repay ${loan.name}` : `${loan.name} paid back`;
     $('#settle-method-label').textContent = borrowed ? 'Pay it from' : 'Money goes into';
     $('#settle-save-btn').textContent = borrowed ? 'Confirm repayment' : 'Confirm paid back';
-    setSegMethod('#settle-method-seg', loan.method === 'cash' ? 'cash' : 'bank');
+    setSegMethod('#settle-method-seg', loan.method === 'bank' ? 'bank' : 'cash');
     $('#settle-modal-backdrop').classList.add('open');
     showWalletHint('#settle-modal-backdrop');
   }
@@ -1333,7 +1333,7 @@
     $('#loan-amount').value = '';
     $('#loan-description').value = '';
     $('#loan-date').value = todayStr();
-    setSegMethod('#loan-method-seg', 'bank');
+    setSegMethod('#loan-method-seg', 'cash');
     $$('#loan-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.dir === 'lent'));
     applyLoanDirection();
     showWalletHint('#loan-modal-backdrop');
@@ -1406,8 +1406,8 @@
     $('#tx-modal-error').textContent = '';
 
     setTxType('expense');
-    setSegMethod('#tx-method-seg', 'bank');
-    $$('#tx-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.dir === 'bank-cash'));
+    setSegMethod('#tx-method-seg', 'cash');
+    $$('#tx-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.dir === 'cash-bank'));
     showWalletHint('#tx-modal-backdrop');
 
     $('#tx-amount').value = '';
@@ -1460,7 +1460,7 @@
       state.wallets = { bank: sum.bankBalance, cash: sum.cashBalance };
       const cur = state.settings.currency;
       $$(modalSel + ' .wallet-hint').forEach((el) => {
-        el.textContent = `Available: 🏦 ${fmtMoney(sum.bankBalance, cur)} · 💵 ${fmtMoney(sum.cashBalance, cur)}`;
+        el.textContent = `Available: 💵 ${fmtMoney(sum.cashBalance, cur)} · 🏦 ${fmtMoney(sum.bankBalance, cur)}`;
       });
     } catch (e) { /* hint is optional */ }
   }
@@ -1470,7 +1470,7 @@
   }
   function getSegMethod(segSelector) {
     const active = $(segSelector + ' .seg-btn.active');
-    return active ? active.dataset.method : 'bank';
+    return active ? active.dataset.method : 'cash';
   }
 
   function setTxType(type) {
