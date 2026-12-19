@@ -28,19 +28,19 @@ The app is protected by a 4 to 8 digit PIN that you choose the first time you op
 
 | Home (dark theme) | Home (light theme) |
 | :---: | :---: |
-| ![Home dashboard, dark theme](docs/screenshots/home.png) | ![Home dashboard, light theme](docs/screenshots/home-light.png) |
+| ![Home dashboard, dark theme](docs/screenshots/home-dark.png) | ![Home dashboard, light theme](docs/screenshots/home-light.png) |
 
 | Charts | Calendar |
 | :---: | :---: |
-| ![Charts](docs/screenshots/charts.png) | ![Calendar of daily spending](docs/screenshots/calendar.png) |
+| ![Charts](docs/screenshots/charts-dark.png) | ![Calendar of daily spending](docs/screenshots/calendar-dark.png) |
 
 | Savings goals | Loan |
 | :---: | :---: |
-| ![Savings goals](docs/screenshots/saving.png) | ![Loans you gave and took](docs/screenshots/loan.png) |
+| ![Savings goals](docs/screenshots/saving-dark.png) | ![Loans you gave and took](docs/screenshots/loan-dark.png) |
 
 | Categories | PIN setup |
 | :---: | :---: |
-| ![Categories](docs/screenshots/categories.png) | ![PIN setup screen](docs/screenshots/setup.png) |
+| ![Categories](docs/screenshots/categories-dark.png) | ![PIN setup screen](docs/screenshots/setup-dark.png) |
 
 ### Phone
 
