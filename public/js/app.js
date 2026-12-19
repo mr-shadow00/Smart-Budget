@@ -33,10 +33,26 @@
   }
   function fmtMoney(amount, currency) {
     try {
-      return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount || 0);
+      const parts = new Intl.NumberFormat(undefined, { style: 'currency', currency }).formatToParts(amount || 0);
+      // For code-style currencies (e.g. BDT) put the minus right before the
+      // digits ("BDT -1,446.31") instead of before the code ("-BDT 1,446.31").
+      const cur = parts.find((p) => p.type === 'currency');
+      const minus = parts.findIndex((p) => p.type === 'minusSign');
+      if (minus !== -1 && cur && /^[A-Za-z]{2,}/.test(cur.value)) {
+        const sign = parts.splice(minus, 1)[0];
+        const firstDigit = parts.findIndex((p) => p.type === 'integer');
+        parts.splice(firstDigit, 0, sign);
+      }
+      return parts.map((p) => p.value).join('');
     } catch (e) {
       return `${CURRENCY_SYMBOLS[currency] || currency} ${(amount || 0).toFixed(2)}`;
     }
+  }
+  // Sign + amount for ledger rows; for code-style currencies the sign sits
+  // right before the digits ("BDT −1,800.00") rather than before the code.
+  function fmtSigned(sign, amount, currency) {
+    const s = fmtMoney(Math.abs(amount), currency);
+    return /^[A-Za-z]{2,}/.test(s) ? s.replace(/^([A-Za-z]{2,}[\s\u00a0]*)/, `$1${sign}`) : sign + s;
   }
   function escapeHtml(s) {
     return (s || '').replace(/[&<>"']/g, (c) => ({
@@ -252,7 +268,8 @@
     $$('.bn-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     $$('.tab-pane').forEach((p) => p.classList.remove('active'));
     $('#pane-' + tab).classList.add('active');
-    $('#fab-add').classList.toggle('hidden', tab !== 'home');
+    $('#fab-add').classList.add('hidden'); // replaced by the New entry card on Home
+    $('.app-shell').classList.toggle('wide', tab === 'home');
 
     if (tab === 'home') loadHome();
     if (tab === 'charts') loadCharts();
@@ -273,14 +290,16 @@
     const month = state.allTime ? '' : monthKey(state.month.year, state.month.month);
     $('#month-label').textContent = state.allTime ? 'All time' : monthLabel(state.month.year, state.month.month);
 
-    const [summary, txRes, trRes, loanRes] = await Promise.all([
+    const [summary, txRes, trRes, loanRes, allTxRes] = await Promise.all([
       api('/transactions/summary' + (month ? `?month=${month}` : '')),
       api('/transactions' + buildTxQuery(month)),
       api('/transfers' + (month ? `?month=${month}` : '')),
-      api('/loans')
+      api('/loans'),
+      api('/transactions')
     ]);
 
     renderHero(summary);
+    renderHomeExtras(summary, allTxRes.transactions || []);
 
     // Bank<->cash changes show in the ledger only when no filter would hide them.
     let items = txRes.transactions;
@@ -345,15 +364,295 @@
     return qs ? `?${qs}` : '';
   }
 
+
+  /* ============== home dashboard cards ============== */
+  const DONUT_FALLBACK = ['#d98e4a', '#6fae82', '#5b7fa8', '#c0708f', '#b7a14e', '#8b6fb5'];
+
+  // Shrinks a single-line element's font until it fits its box, so long
+  // amounts never wrap or get cut off (phone layout).
+  function fitHomeText() {
+    document.querySelectorAll('#pane-home .hm-balance, #pane-home .hm-wallet-val, #pane-home .hm-tile-val').forEach((el) => {
+      el.style.fontSize = '';
+      if (!el.clientWidth) return;
+      let size = parseFloat(getComputedStyle(el).fontSize);
+      while (el.scrollWidth > el.clientWidth + 0.5 && size > 10) {
+        size -= 0.5;
+        el.style.fontSize = size + 'px';
+      }
+    });
+  }
+  let fitTimer = null;
+  window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitHomeText, 120); });
+
+  // Like fmtMoney, but a code-style currency (e.g. BDT) is wrapped in a small
+  // span so the phone layout can put it on its own line above the number.
+  function moneyHtml(amount, currency) {
+    const s = fmtMoney(amount, currency);
+    const m = s.match(/^([A-Za-z]{2,})[\s\u00a0]*(.*)$/);
+    return m ? `<span class="hm-code">${escapeHtml(m[1])}</span><span class="hm-num">${escapeHtml(m[2])}</span>` : `<span class="hm-num">${escapeHtml(s)}</span>`;
+  }
+
+  function homeGreeting() {
+    const h = new Date().getHours();
+    return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  }
+
+  function setPill(id, cur, prev, goodWhenUp) {
+    const el = $(id);
+    el.className = 'hm-pill';
+    el.textContent = '';
+    if (state.allTime || !prev) return;
+    const pct = Math.round(((cur - prev) / prev) * 100);
+    const up = pct >= 0;
+    el.textContent = `${up ? '▲' : '▼'} ${Math.abs(pct)}%`;
+    el.classList.add('show', up === goodWhenUp ? 'up' : 'down');
+  }
+
+  function sumMonth(allTx, key, type) {
+    let n = 0;
+    for (const t of allTx) if (t.type === type && t.date.startsWith(key)) n += t.amount;
+    return n;
+  }
+
+  function renderHomeExtras(summary, allTx) {
+    state.homeTx = allTx;
+    const cur = state.settings.currency;
+    const label = state.allTime ? 'All time' : monthLabel(state.month.year, state.month.month);
+
+    $('#hm-greeting').textContent = homeGreeting();
+    $('#hm-sub').textContent = `${label}: ${fmtMoney(summary.expense, cur)} spent, ${fmtMoney(summary.income, cur)} earned.`;
+    $('#hm-lent').textContent = fmtMoney(summary.outstandingLoans, cur);
+    $('#hm-borrowed').textContent = fmtMoney(summary.owedByMe, cur);
+
+    // % change against the month before (only when a single month is shown)
+    let prevKey = null;
+    if (!state.allTime) {
+      const pd = new Date(state.month.year, state.month.month - 1, 1);
+      prevKey = monthKey(pd.getFullYear(), pd.getMonth());
+    }
+    const prevIn = prevKey ? sumMonth(allTx, prevKey, 'income') : 0;
+    const prevOut = prevKey ? sumMonth(allTx, prevKey, 'expense') : 0;
+    setPill('#hm-income-pill', summary.income, prevIn, true);
+    setPill('#hm-expense-pill', summary.expense, prevOut, false);
+    $('#hm-income-foot').textContent = prevIn ? `vs ${fmtMoney(prevIn, cur)} last month` : 'this period';
+    $('#hm-expense-foot').textContent = prevOut ? `vs ${fmtMoney(prevOut, cur)} last month` : 'this period';
+
+    const months = last12MonthKeys().map((m) => ({
+      ...m,
+      income: sumMonth(allTx, m.key, 'income'),
+      expense: sumMonth(allTx, m.key, 'expense')
+    }));
+    renderHomeBars(months);
+    renderHomeDonut(summary, label);
+    renderHomeCalendar();
+    fitHomeText();
+  }
+
+  /* Dot-matrix income vs expenses: two columns of dots per month. */
+  function renderHomeBars(months) {
+    const wrap = $('#hm-bars');
+    const cur = state.settings.currency;
+    const W = 600, ROWS = 10, pitch = 15, r = 4.4, top = 6, H = top + ROWS * pitch + 28;
+    const gw = W / months.length;
+    const max = Math.max(1, ...months.map((m) => Math.max(m.income, m.expense)));
+    const selKey = state.allTime ? null : monthKey(state.month.year, state.month.month);
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Income versus expenses, last 12 months">`;
+    months.forEach((m, i) => {
+      const cx = gw * i + gw / 2;
+      const isSel = m.key === selKey;
+      const dim = selKey && !isSel ? ' dim' : '';
+      svg += `<g class="hm-bar-col" data-i="${i}"><rect x="${gw * i}" y="0" width="${gw}" height="${H}" fill="transparent"/>`;
+      [[m.income, cx - 10, 'in'], [m.expense, cx + 10, 'out']].forEach(([v, x, kind]) => {
+        const lit = v > 0 ? Math.max(1, Math.round((v / max) * ROWS)) : 0;
+        for (let k = 0; k < ROWS; k++) {
+          const y = top + (ROWS - 1 - k) * pitch + r;
+          const on = k < lit;
+          svg += `<circle class="hm-cell ${on ? 'on ' + kind : 'off'}${on && isSel ? ' sel' : ''}${on ? dim : ''}" cx="${x}" cy="${y}" r="${r}"/>`;
+        }
+      });
+      svg += `<text class="hm-bar-label${isSel ? ' cur' : ''}" x="${cx}" y="${H - 8}" text-anchor="middle">${escapeHtml(m.label)}</text></g>`;
+    });
+    svg += '</svg><div class="hm-tip" id="hm-tip"></div>';
+    wrap.innerHTML = svg;
+
+    const tip = $('#hm-tip');
+    const show = (g) => {
+      const m = months[+g.dataset.i];
+      const wr = wrap.getBoundingClientRect();
+      const gr = g.getBoundingClientRect();
+      tip.innerHTML = `<b>${escapeHtml(m.label)}</b>
+        <div><span>Income</span><span>${fmtMoney(m.income, cur)}</span></div>
+        <div><span>Expenses</span><span>${fmtMoney(m.expense, cur)}</span></div>`;
+      const half = 70;
+      const x = Math.min(Math.max(gr.left - wr.left + gr.width / 2, half), wr.width - half);
+      tip.style.left = x + 'px';
+      tip.style.top = (gr.top - wr.top + 4) + 'px';
+      tip.classList.add('show');
+      wrap.classList.add('has-hover');
+      wrap.querySelectorAll('.hm-bar-col').forEach((c) => c.classList.toggle('hover', c === g));
+    };
+    const hide = () => {
+      tip.classList.remove('show');
+      wrap.classList.remove('has-hover');
+      wrap.querySelectorAll('.hm-bar-col').forEach((c) => c.classList.remove('hover'));
+    };
+    wrap.querySelectorAll('.hm-bar-col').forEach((g) => {
+      g.addEventListener('pointerenter', () => show(g));
+      g.addEventListener('click', () => show(g));
+    });
+    wrap.addEventListener('pointerleave', hide);
+  }
+
+  /* Category donut: rounded, gapped segments that grow on hover. */
+  function renderHomeDonut(summary, label) {
+    $('#hm-donut-sub').textContent = label;
+    const cur = state.settings.currency;
+    const rows = Object.entries(summary.byCategory || {})
+      .map(([name, v]) => ({ name, amount: v.expense || 0 }))
+      .filter((r) => r.amount > 0)
+      .sort((a, b) => b.amount - a.amount);
+    const total = rows.reduce((n, r) => n + r.amount, 0);
+
+    const shown = [];
+    let rest = 0;
+    rows.forEach((r) => {
+      if (shown.length < 5 && r.amount / total >= 0.06) {
+        const cat = findCategory(r.name, 'expense');
+        shown.push({ ...r, color: (cat && cat.color) || DONUT_FALLBACK[shown.length % DONUT_FALLBACK.length] });
+      } else rest += r.amount;
+    });
+    if (rest > 0) shown.push({ name: 'Other', amount: rest, color: '#7b8088' });
+
+    const SW = 16, GAP = 5, R = 60, C = 2 * Math.PI * R;
+    const single = shown.length === 1;
+    let svg = `<svg viewBox="0 0 160 160" aria-label="Spending by category">
+      <circle cx="80" cy="80" r="${R}" fill="none" stroke="var(--hm-dim)" stroke-width="${SW}"/>`;
+    let offset = 0;
+    const finals = [];
+    shown.forEach((r, i) => {
+      const len = (r.amount / total) * C;
+      const L = single ? C : Math.max(0.01, len - SW - GAP);
+      const start = single ? 0 : offset + SW / 2 + GAP / 2;
+      finals.push(`${L} ${C - L}`);
+      svg += `<circle class="hm-seg" data-i="${i}" cx="80" cy="80" r="${R}" fill="none" stroke="${r.color}"
+        stroke-width="${SW}" stroke-linecap="${single ? 'butt' : 'round'}"
+        stroke-dasharray="0 ${C}" stroke-dashoffset="${-start}"/>`;
+      offset += len;
+    });
+    svg += '</svg>';
+    const box = $('#hm-donut');
+    box.innerHTML = svg + `<div class="hm-donut-center"><b id="hm-donut-val">${fmtMoney(total, cur)}</b><span id="hm-donut-lbl">spent</span></div>`;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      box.querySelectorAll('.hm-seg').forEach((c, i) => { c.setAttribute('stroke-dasharray', finals[i]); });
+    }));
+
+    const legend = $('#hm-donut-legend');
+    legend.innerHTML = shown.length ? shown.map((r, i) => `
+      <div class="hm-leg-row" data-i="${i}">
+        <i class="hm-leg-dot" style="background:${r.color}"></i>
+        <span class="hm-leg-name">${escapeHtml(r.name)}</span>
+        <span class="hm-leg-amt">${fmtMoney(r.amount, cur)}</span>
+        <span class="hm-leg-pct">${Math.round((r.amount / total) * 100)}%</span>
+      </div>`).join('') : '<div class="hm-empty-note">No spending in this period yet.</div>';
+
+    const val = $('#hm-donut-val'), lbl = $('#hm-donut-lbl');
+    const focus = (i) => {
+      box.classList.add('has-hover');
+      box.querySelectorAll('.hm-seg').forEach((c) => c.classList.toggle('hover', +c.dataset.i === i));
+      legend.querySelectorAll('.hm-leg-row').forEach((c) => c.classList.toggle('hover', +c.dataset.i === i));
+      const r = shown[i];
+      val.textContent = fmtMoney(r.amount, cur);
+      lbl.textContent = `${r.name} · ${Math.round((r.amount / total) * 100)}%`;
+    };
+    const blur = () => {
+      box.classList.remove('has-hover');
+      box.querySelectorAll('.hm-seg').forEach((c) => c.classList.remove('hover'));
+      legend.querySelectorAll('.hm-leg-row').forEach((c) => c.classList.remove('hover'));
+      val.textContent = fmtMoney(total, cur);
+      lbl.textContent = 'spent';
+    };
+    [...box.querySelectorAll('.hm-seg'), ...legend.querySelectorAll('.hm-leg-row')].forEach((el) => {
+      el.addEventListener('pointerenter', () => focus(+el.dataset.i));
+      el.addEventListener('click', () => focus(+el.dataset.i));
+      el.addEventListener('pointerleave', blur);
+    });
+  }
+
+  /* ---- Home calendar card: pick a day, see its transactions ---- */
+  function shiftHomeCalMonth(delta) {
+    const c = state.homeCal;
+    const d = new Date(c.year, c.month + delta, 1);
+    c.year = d.getFullYear();
+    c.month = d.getMonth();
+    renderHomeCalendar();
+  }
+
+  function renderHomeCalendar() {
+    if (!state.homeCal) {
+      const t = new Date();
+      state.homeCal = { sel: todayStr(), year: t.getFullYear(), month: t.getMonth() };
+    }
+    const c = state.homeCal;
+    const cur = state.settings.currency;
+    const today = todayStr();
+
+    // right: the month grid (always 6 weeks so the card never changes height)
+    $('#hm-cal-month').textContent = monthLabel(c.year, c.month);
+    const lead = new Date(c.year, c.month, 1).getDay();
+    let cells = '';
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(c.year, c.month, 1 - lead + i);
+      const ds = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      const cls = ['hm-cal-day'];
+      if (d.getMonth() !== c.month) cls.push('out');
+      if (ds === today) cls.push('today');
+      if (ds === c.sel) cls.push('sel');
+      cells += `<button type="button" class="${cls.join(' ')}" data-date="${ds}" aria-label="${ds}"${ds === c.sel ? ' aria-pressed="true"' : ''}>${d.getDate()}</button>`;
+    }
+    $('#hm-cal-days').innerHTML = cells;
+
+    // left: the selected day
+    const [y, m, dd] = c.sel.split('-').map(Number);
+    const dt = new Date(y, m - 1, dd);
+    $('#hm-cal-dd').textContent = `${new Intl.DateTimeFormat(undefined, { month: 'short' }).format(dt).toUpperCase()} ${dd}`;
+    const wd = new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(dt);
+    $('#hm-cal-wd').textContent = y === new Date().getFullYear() ? wd : `${wd} · ${y}`;
+    $('#hm-cal-chip').hidden = c.sel !== today;
+    $('#hm-cal-today').hidden = c.sel === today && c.year === new Date().getFullYear() && c.month === new Date().getMonth();
+
+    const items = (state.homeTx || []).filter((t) => t.date === c.sel)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const inc = items.filter((t) => t.type === 'income').reduce((n, t) => n + t.amount, 0);
+    const exp = items.filter((t) => t.type === 'expense').reduce((n, t) => n + t.amount, 0);
+    $('#hm-cal-count').textContent = `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`;
+    $('#hm-cal-in').textContent = inc ? fmtSigned('+', inc, cur) : 'No income';
+    $('#hm-cal-out').textContent = exp ? fmtSigned('−', exp, cur) : 'No spending';
+    $('#hm-cal-in').parentElement.classList.toggle('zero', !inc);
+    $('#hm-cal-out').parentElement.classList.toggle('zero', !exp);
+
+    $('#hm-cal-list').innerHTML = items.length ? items.map((t) => {
+      const cat = findCategory(t.category, t.type);
+      const icon = cat ? cat.icon : (t.type === 'income' ? '💰' : '🧾');
+      const color = cat ? cat.color : (t.type === 'income' ? '#4f7a5c' : '#a24b3f');
+      return `<div class="hm-cal-row" title="${escapeHtml(t.category || '')}">
+        <div class="hm-cal-rowico" style="background:${hexToRgba(color, 0.2)}">${icon}</div>
+        <div class="hm-cal-rowmain">
+          <div class="hm-cal-rowname">${escapeHtml(t.description || t.category || 'Untitled')}</div>
+          <div class="hm-cal-rowmeta"><span class="hm-cal-rowcat">${escapeHtml(t.category || '')}</span><span class="hm-cal-rowamt ${t.type}">${fmtSigned(t.type === 'income' ? '+' : '−', t.amount, cur)}</span></div>
+        </div>
+      </div>`;
+    }).join('') : '<div class="hm-cal-empty">Nothing logged on this day.</div>';
+  }
+
   function renderHero(summary) {
     const cur = state.settings.currency;
     $('#hero-balance').textContent = fmtMoney(summary.balance, cur);
     $('#hero-income').textContent = fmtMoney(summary.income, cur);
     $('#hero-expense').textContent = fmtMoney(summary.expense, cur);
     state.wallets = { bank: summary.bankBalance, cash: summary.cashBalance };
-    $('#hero-bank').textContent = fmtMoney(summary.bankBalance, cur);
-    $('#hero-cash').textContent = fmtMoney(summary.cashBalance, cur);
-    $('#hero-alltime').textContent = fmtMoney(summary.allTimeBalance, cur);
+    $('#hero-bank').innerHTML = moneyHtml(summary.bankBalance, cur);
+    $('#hero-cash').innerHTML = moneyHtml(summary.cashBalance, cur);
+    $('#hero-alltime').innerHTML = moneyHtml(summary.allTimeBalance, cur);
   }
 
   /* ============== charts tab: trend line + category donut + list ============== */
@@ -708,7 +1007,7 @@
           <div class="tx-desc">${escapeHtml(t.description || t.category || 'Untitled')}</div>
           <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method)}${isTransfer ? '<span class="tx-transfer-tag">↔ Savings transfer</span>' : ''}</div>
         </div>
-        <div class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtMoney(t.amount, cur).replace(/^-/, '')}</div>
+        <div class="tx-amount ${t.type}">${fmtSigned(t.type === 'income' ? '+' : '−', t.amount, cur)}</div>
       `;
       listEl.appendChild(row);
     });
@@ -780,7 +1079,7 @@
               <div class="tx-desc">${escapeHtml(t.desc)}</div>
               <div class="tx-cat"><span class="tx-loan-tag">🤝 Loan</span>${methodTag(t.method)}${t.note ? `<span>${escapeHtml(t.note)}</span>` : ''}</div>
             </div>
-            <div class="tx-amount ${t.moneyIn ? 'income' : 'expense'}">${t.moneyIn ? '+' : '−'}${fmtMoney(t.amount, state.settings.currency).replace(/^-/, '')}</div>
+            <div class="tx-amount ${t.moneyIn ? 'income' : 'expense'}">${fmtSigned(t.moneyIn ? '+' : '−', t.amount, state.settings.currency)}</div>
             <span class="tx-loan-go" aria-hidden="true">›</span>
           `;
           row.addEventListener('click', () => setActiveTab('owed'));
@@ -833,7 +1132,7 @@
             <div class="tx-desc">${escapeHtml(t.description || t.category || 'Untitled')}</div>
             <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method)}${isTransfer ? '<span class="tx-transfer-tag">↔ Savings transfer</span>' : ''}${hasNote ? '<span class="tx-note-dot">🗒️ Note</span>' : ''}</div>
           </div>
-          <div class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtMoney(t.amount, state.settings.currency).replace(/^-/, '')}</div>
+          <div class="tx-amount ${t.type}">${fmtSigned(t.type === 'income' ? '+' : '−', t.amount, state.settings.currency)}</div>
           <button class="tx-delete-btn" aria-label="Delete entry" title="Delete entry">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M5 7h14M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2m2 0v13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7h10Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
@@ -1709,6 +2008,25 @@
     $('#charts-income-month-label').addEventListener('click', toggleAllTime);
 
     $('#charts-cta-btn').addEventListener('click', () => setActiveTab('charts'));
+    $('#hm-cal-prev').addEventListener('click', () => shiftHomeCalMonth(-1));
+    $('#hm-cal-next').addEventListener('click', () => shiftHomeCalMonth(1));
+    $('#hm-cal-today').addEventListener('click', () => { state.homeCal = null; renderHomeCalendar(); });
+    $('#hm-cal-days').addEventListener('click', (e) => {
+      const b = e.target.closest('.hm-cal-day');
+      if (!b) return;
+      const [y, m] = b.dataset.date.split('-').map(Number);
+      state.homeCal.sel = b.dataset.date;
+      state.homeCal.year = y;
+      state.homeCal.month = m - 1;
+      renderHomeCalendar();
+    });
+    const openAs = (type) => {
+      openTxModal();
+      if (type !== 'expense') $(`#tx-type-seg .seg-btn[data-type="${type}"]`).click();
+    };
+    $('#hm-add-expense').addEventListener('click', () => openAs('expense'));
+    $('#hm-add-income').addEventListener('click', () => openAs('income'));
+    $('#hm-add-change').addEventListener('click', () => openAs('change'));
 
     $('#calendar-month-prev').addEventListener('click', () => changeCalendarMonth(-1));
     $('#calendar-month-next').addEventListener('click', () => changeCalendarMonth(1));

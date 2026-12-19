@@ -18,29 +18,53 @@
 
 Smart Budget helps you keep track of where your money goes. You record income and expenses, see the balance for the month, look at charts of your spending, and set aside money in savings goals. All of your data stays on your own server, in a single file.
 
+The Home screen is a dashboard made of cards: your balance, income and expenses, a 12-month chart, a spending breakdown, a calendar for picking a day, and your recent activity. The same card style is used on every tab, in a dark and a light theme, and the layout adapts to phones, tablets and computers.
+
 The app is protected by a 4 to 8 digit PIN that you choose the first time you open it.
 
 ## Screenshots
 
-| Home | Charts |
-| :---: | :---: |
-| ![Home with the monthly balance and ledger](docs/screenshots/home.png) | ![Charts](docs/screenshots/charts.png) |
+### Computer
 
-| Calendar | Savings goals |
+| Home (dark theme) | Home (light theme) |
 | :---: | :---: |
-| ![Calendar of daily spending](docs/screenshots/calendar.png) | ![Savings goals](docs/screenshots/saving.png) |
+| ![Home dashboard, dark theme](docs/screenshots/home.png) | ![Home dashboard, light theme](docs/screenshots/home-light.png) |
 
-![PIN setup screen](docs/screenshots/setup.png)
+| Charts | Calendar |
+| :---: | :---: |
+| ![Charts](docs/screenshots/charts.png) | ![Calendar of daily spending](docs/screenshots/calendar.png) |
+
+| Savings goals | Loan |
+| :---: | :---: |
+| ![Savings goals](docs/screenshots/saving.png) | ![Loans you gave and took](docs/screenshots/loan.png) |
+
+| Categories | PIN setup |
+| :---: | :---: |
+| ![Categories](docs/screenshots/categories.png) | ![PIN setup screen](docs/screenshots/setup.png) |
+
+### Phone
+
+<p align="center">
+  <img src="docs/screenshots/home-mobile.png" width="280" alt="Home on a phone: balance card and tiles">
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/screenshots/home-mobile-calendar.png" width="280" alt="Home on a phone: calendar card with the selected day">
+</p>
 
 > The screenshots show invented sample data created for this documentation.
 
 ## Features
 
 - Record income and expenses with a date, category and description. Edit or delete them later.
-- A balance card for the selected month, with income, expenses and the all-time balance.
-- A ledger that you can filter by All, Income or Expense, and search by text.
+- A Home dashboard made of cards:
+  - A balance card for the selected month, with **Expense**, **Income** and **Change** buttons, and tiles for your Cash, Bank and all-time balance.
+  - Income and expenses tiles that show the change compared with last month, and tiles for money owed to you and money you owe.
+  - A dot-style chart of income and expenses for the last 12 months. Point at a month to see the amounts.
+  - A spending donut that breaks the month down by category. Point at a segment or a legend row to see its amount and share.
+  - A calendar card. It opens on today. Pick any day to see that day's entries, and use the arrows to change month.
+  - A recent activity list that you can filter by All, Income or Expense and by All, Cash or Bank, and search by text.
+- The same card style on every tab, in a dark and a light theme, with a layout that adapts to phones, tablets and computers.
 - Charts for income against expenses over the last 12 months, and breakdowns of where your income comes from and where you spend.
-- A calendar that shows the net amount for every day of the month.
+- A Calendar tab that shows the income and spending for every day of the month, and the entries for the day you pick.
 - Default categories for common income and expenses, plus your own categories with a colour and an icon.
 - Savings goals with a target, an icon and a colour. Add money to a goal or withdraw it, and see the progress.
 - Savings transfers appear in the ledger, marked as savings transfers.
@@ -143,12 +167,14 @@ Currency, theme and the budget name are changed inside the app, under **Settings
 ## Usage
 
 1. Open the app and create your PIN.
-2. Use the **+** button on the Home screen to add an income or an expense.
-3. Move between months with the arrows on the balance card.
-4. Open **Charts** for trends and **Calendar** for a day-by-day view.
-5. Open **Categories** to add your own categories.
-6. Open **Saving** to create a goal, then use **Add** and **Withdraw** to move money in and out.
-7. In **Settings**, change the currency, theme or PIN, and download or restore a backup.
+2. On the Home screen, use the **Expense**, **Income** or **Change** buttons on the balance card to add an entry.
+3. Move between months with the arrows at the top of the Home screen. Tap the month name to switch between one month and all time.
+4. Pick a day in the calendar card to see what you logged on that day.
+5. Open **Charts** for trends and **Calendar** for a day-by-day view of the whole month.
+6. Open **Categories** to add your own categories.
+7. Open **Saving** to create a goal, then use **Add** and **Withdraw** to move money in and out.
+8. Open **Loan** to record money you lent or borrowed.
+9. In **Settings**, change the currency, theme or PIN, and download or restore a backup.
 
 ## Data and backups
 
@@ -183,8 +209,8 @@ Open `http://localhost:3000`. Data is stored in a `data` folder inside the proje
 
 ## Bank / Cash, Change and Loan
 
-- **Bank and Cash balances** are shown above the all-time balance on the home card. Bank + Cash = all-time balance. Entries from before the Bank/Cash option existed count as bank.
-- **Change** (in the + menu): move money between bank and cash. It is not income or expense.
+- **Bank and Cash balances** are shown in the Cash, Bank and All-time tiles on the balance card. Bank + Cash = all-time balance. Entries from before the Bank/Cash option existed count as bank.
+- **Change** (the Change button on the balance card): move money between bank and cash. It is not income or expense.
 - **Savings**: every deposit and withdrawal picks Bank or Cash.
 - **Loan** tab: record a loan you gave (they owe you) or took (you owe them), each with Bank/Cash. When it is settled you choose which wallet the money goes into / comes out of.
 - **No negative money**: bank, cash and the all-time balance can never go below zero. Anything that would do that (spending, moving, saving, lending, repaying, or deleting an entry whose money was already spent) is refused with a message. "Balance this period" can still be negative.

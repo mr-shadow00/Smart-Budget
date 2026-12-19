@@ -42,7 +42,7 @@
 
 <!-- ===================== MAIN APP ===================== -->
 <div id="screen-app" class="screen">
-  <div class="app-shell">
+  <div class="app-shell wide">
 
     <!-- Sidebar / top bar -->
     <header class="topbar">
@@ -69,69 +69,160 @@
       <!-- ---- HOME TAB ---- -->
       <section class="tab-pane active" id="pane-home">
 
-        <div class="budget-col">
-          <div class="hero-wrap">
-            <div class="ledger-card hero-card" id="hero-card">
-              <div class="hero-top">
-                <button class="month-nav" id="month-prev" aria-label="Previous month">‹</button>
-                <button class="month-label" id="month-label">June 2026</button>
-                <button class="month-nav" id="month-next" aria-label="Next month">›</button>
+        <div class="hm-grid">
+
+          <!-- Greeting + month switcher -->
+          <header class="hm-head">
+            <div class="hm-head-text">
+              <h1 class="hm-greeting" id="hm-greeting">Good morning</h1>
+              <p class="hm-sub" id="hm-sub">Here is your month at a glance.</p>
+            </div>
+            <div class="hm-monthnav">
+              <button class="hm-nav" id="month-prev" aria-label="Previous month">‹</button>
+              <button class="hm-month" id="month-label" title="Tap to switch between this month and all time">June 2026</button>
+              <button class="hm-nav" id="month-next" aria-label="Next month">›</button>
+            </div>
+          </header>
+
+          <!-- Hero balance -->
+          <div class="hm-card hm-hero" id="hero-card">
+            <div class="hm-hero-glow" aria-hidden="true"></div>
+            <div class="hm-hero-top">
+              <div>
+                <div class="hm-eyebrow">Balance this period</div>
+                <div class="hm-balance" id="hero-balance">$0.00</div>
               </div>
-              <div class="eyebrow">Balance this period</div>
-              <div class="hero-balance" id="hero-balance">$0.00</div>
-              <div class="hero-stats">
-                <div class="hero-stat in">
-                  <span class="hero-stat-label">Income</span>
-                  <span class="hero-stat-value" id="hero-income">$0.00</span>
-                </div>
-                <div class="hero-stat out">
-                  <span class="hero-stat-label">Expenses</span>
-                  <span class="hero-stat-value" id="hero-expense">$0.00</span>
-                </div>
-              </div>
-              <div class="hero-foot hero-wallets">
-                <div class="hero-foot-row"><span>💵 Cash</span><span id="hero-cash">$0.00</span></div>
-                <div class="hero-foot-row"><span>🏦 Bank</span><span id="hero-bank">$0.00</span></div>
-                <div class="hero-foot-row hero-foot-total"><span>All-time balance</span><span id="hero-alltime">$0.00</span></div>
-              </div>
-              <div class="perforation" aria-hidden="true"></div>
+            </div>
+            <div class="hm-actions">
+              <button type="button" class="hm-btn hm-btn-primary" id="hm-add-expense">− Expense</button>
+              <button type="button" class="hm-btn" id="hm-add-income">+ Income</button>
+              <button type="button" class="hm-btn" id="hm-add-change">⇄ Change</button>
+            </div>
+            <div class="hm-wallets">
+              <div class="hm-wallet"><span class="hm-wallet-label">💵 Cash</span><span class="hm-wallet-val" id="hero-cash">$0.00</span></div>
+              <div class="hm-wallet"><span class="hm-wallet-label">🏦 Bank</span><span class="hm-wallet-val" id="hero-bank">$0.00</span></div>
+              <div class="hm-wallet"><span class="hm-wallet-label">All-time</span><span class="hm-wallet-val" id="hero-alltime">$0.00</span></div>
             </div>
           </div>
 
-          <button class="charts-cta" id="charts-cta-btn" type="button">
-            <span class="charts-cta-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M4 19V10M10 19V5M16 19v-7M22 19H2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </span>
-            <span class="charts-cta-text">
-              <span class="charts-cta-title">See your spending charts</span>
-              <span class="charts-cta-sub">Trends, top categories &amp; more</span>
-            </span>
-            <span class="charts-cta-arrow">›</span>
-          </button>
-        </div>
-
-        <div class="ledger-col">
-          <div class="ledger-col-head">
-            <div class="section-title">Ledger</div>
-            <div class="filters">
-              <div class="seg" id="type-filter">
-                <button class="seg-btn active" data-type="">All</button>
-                <button class="seg-btn" data-type="income">Income</button>
-                <button class="seg-btn" data-type="expense">Expense</button>
-              </div>
-              <div class="seg" id="method-filter">
-                <button class="seg-btn active" data-method="">All</button>
-                <button class="seg-btn" data-method="cash">Cash</button>
-                <button class="seg-btn" data-method="bank">Bank</button>
-              </div>
-              <input type="search" id="search-input" class="search-input" placeholder="Search…" />
+          <!-- Stat tiles -->
+          <div class="hm-tiles">
+            <div class="hm-card hm-tile hm-tile-accent">
+              <div class="hm-tile-top"><span class="hm-tile-label">Income</span><span class="hm-pill" id="hm-income-pill"></span></div>
+              <div class="hm-tile-val" id="hero-income">$0.00</div>
+              <div class="hm-tile-foot" id="hm-income-foot">this period</div>
+            </div>
+            <div class="hm-card hm-tile">
+              <div class="hm-tile-top"><span class="hm-tile-label">Expenses</span><span class="hm-pill" id="hm-expense-pill"></span></div>
+              <div class="hm-tile-val" id="hero-expense">$0.00</div>
+              <div class="hm-tile-foot" id="hm-expense-foot">this period</div>
+            </div>
+            <div class="hm-card hm-tile">
+              <div class="hm-tile-top"><span class="hm-tile-label">Owed to you</span></div>
+              <div class="hm-tile-val" id="hm-lent">$0.00</div>
+              <div class="hm-tile-foot">open loans you gave</div>
+            </div>
+            <div class="hm-card hm-tile">
+              <div class="hm-tile-top"><span class="hm-tile-label">You owe</span></div>
+              <div class="hm-tile-val" id="hm-borrowed">$0.00</div>
+              <div class="hm-tile-foot">open loans you took</div>
             </div>
           </div>
-          <div id="tx-list" class="tx-list"></div>
-          <div id="tx-empty" class="empty-state">
-            <div class="empty-emoji">🧾</div>
-            <p>No entries yet for this period.<br>Tap the + button to log one.</p>
+
+          <!-- Income vs expenses bars -->
+          <div class="hm-card hm-bars">
+            <div class="hm-card-head">
+              <div>
+                <div class="hm-card-title">Income vs expenses</div>
+                <div class="hm-card-sub">Last 12 months</div>
+              </div>
+              <div class="hm-legend">
+                <span><i class="hm-dot hm-dot-in"></i>Income</span>
+                <span><i class="hm-dot hm-dot-out"></i>Expenses</span>
+              </div>
+            </div>
+            <div class="hm-bars-wrap" id="hm-bars"></div>
           </div>
+
+          <!-- Spending donut -->
+          <div class="hm-card hm-donut-card">
+            <div class="hm-card-head">
+              <div>
+                <div class="hm-card-title">Spending by category</div>
+                <div class="hm-card-sub" id="hm-donut-sub">This period</div>
+              </div>
+              <button class="hm-link" id="charts-cta-btn" type="button">Charts ›</button>
+            </div>
+            <div class="hm-donut-body">
+              <div class="hm-donut" id="hm-donut"></div>
+              <div class="hm-donut-legend" id="hm-donut-legend"></div>
+            </div>
+          </div>
+
+          <!-- Side column: day details + calendar -->
+          <div class="hm-side">
+            <div class="hm-card hm-cal" id="hm-cal">
+              <div class="hm-cal-inner">
+
+                <!-- left: the selected day -->
+                <div class="hm-cal-detail">
+                  <div class="hm-cal-date">
+                    <span id="hm-cal-dd">DEC 19</span>
+                    <span class="hm-cal-chip" id="hm-cal-chip">Today</span>
+                  </div>
+                  <div class="hm-cal-weekday" id="hm-cal-wd">Saturday</div>
+                  <div class="hm-cal-stats">
+                    <div class="hm-cal-stat"><span class="hm-cal-ico">🧾</span><span id="hm-cal-count">0 entries</span></div>
+                    <div class="hm-cal-stat hm-in"><span class="hm-cal-ico">↓</span><span id="hm-cal-in">—</span></div>
+                    <div class="hm-cal-stat hm-out"><span class="hm-cal-ico">↑</span><span id="hm-cal-out">—</span></div>
+                  </div>
+                  <div class="hm-cal-sub">Transactions</div>
+                  <div class="hm-cal-list" id="hm-cal-list"></div>
+                </div>
+
+                <!-- right: month calendar -->
+                <div class="hm-cal-side">
+                  <div class="hm-cal-head">
+                    <span class="hm-cal-month" id="hm-cal-month">December 2026</span>
+                    <span class="hm-cal-nav">
+                      <button type="button" class="hm-cal-todaybtn" id="hm-cal-today" hidden>Today</button>
+                      <button type="button" class="hm-cal-arrow" id="hm-cal-prev" aria-label="Previous month">‹</button>
+                      <button type="button" class="hm-cal-arrow" id="hm-cal-next" aria-label="Next month">›</button>
+                    </span>
+                  </div>
+                  <div class="hm-cal-dow"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>
+                  <div class="hm-cal-days" id="hm-cal-days"></div>
+                </div>
+
+              </div>
+            </div>
+          </div>
+
+          <!-- Ledger -->
+          <div class="hm-card hm-ledger">
+            <div class="hm-card-head hm-ledger-head">
+              <div class="hm-card-title">Recent activity</div>
+              <div class="hm-segs">
+                <div class="seg" id="type-filter">
+                  <button class="seg-btn active" data-type="">All</button>
+                  <button class="seg-btn" data-type="income">Income</button>
+                  <button class="seg-btn" data-type="expense">Expense</button>
+                </div>
+                <div class="seg" id="method-filter">
+                  <button class="seg-btn active" data-method="">All</button>
+                  <button class="seg-btn" data-method="cash">Cash</button>
+                  <button class="seg-btn" data-method="bank">Bank</button>
+                </div>
+              </div>
+            </div>
+            <input type="search" id="search-input" class="search-input hm-search" placeholder="Search…" />
+            <div id="tx-list" class="tx-list"></div>
+            <div id="tx-empty" class="empty-state">
+              <div class="empty-emoji">🧾</div>
+              <p>No entries yet for this period.<br>Tap the + button to log one.</p>
+            </div>
+          </div>
+
         </div>
 
       </section>
@@ -332,7 +423,7 @@
 
     </main>
 
-    <button class="fab" id="fab-add" aria-label="Add entry">+</button>
+    <button class="fab hidden" id="fab-add" aria-label="Add entry">+</button>
     <nav class="bottom-nav" id="bottom-nav">
       <button class="bn-btn active" data-tab="home">
         <span class="bn-pill">
