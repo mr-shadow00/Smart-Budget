@@ -366,7 +366,7 @@
 
 
   /* ============== home dashboard cards ============== */
-  const DONUT_FALLBACK = ['#d98e4a', '#6fae82', '#5b7fa8', '#c0708f', '#b7a14e', '#8b6fb5'];
+  const DONUT_FALLBACK = ['#d98e4a', '#6fae82', '#5b7fa8', '#c0708f', '#b7a14e', '#8b6fb5', '#4fb3b3', '#e0645c'];
 
   // Shrinks a single-line element's font until it fits its box, so long
   // amounts never wrap or get cut off (phone layout).
@@ -449,6 +449,7 @@
   }
 
   /* Dot-matrix income vs expenses: two columns of dots per month. */
+  let barTipTimer = null;
   function renderHomeBars(months) {
     const wrap = $('#hm-bars');
     const cur = state.settings.currency;
@@ -496,11 +497,22 @@
       wrap.classList.remove('has-hover');
       wrap.querySelectorAll('.hm-bar-col').forEach((c) => c.classList.remove('hover'));
     };
+    // Mouse: the pop-up follows the pointer and goes away when it leaves.
+    // Touch: there is no "leaving", so a tap shows the pop-up for 3 seconds.
+    clearTimeout(barTipTimer);
+    let lastPointer = 'mouse';
+    wrap.onpointerdown = (e) => { lastPointer = e.pointerType || 'mouse'; };
+    wrap.onpointerleave = (e) => { if ((e.pointerType || lastPointer) !== 'touch') hide(); };
     wrap.querySelectorAll('.hm-bar-col').forEach((g) => {
-      g.addEventListener('pointerenter', () => show(g));
-      g.addEventListener('click', () => show(g));
+      g.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'touch') show(g); });
+      g.addEventListener('click', () => {
+        show(g);
+        if (lastPointer === 'touch') {
+          clearTimeout(barTipTimer);
+          barTipTimer = setTimeout(hide, 3000);
+        }
+      });
     });
-    wrap.addEventListener('pointerleave', hide);
   }
 
   /* Category donut: rounded, gapped segments that grow on hover. */
@@ -513,20 +525,30 @@
       .sort((a, b) => b.amount - a.amount);
     const total = rows.reduce((n, r) => n + r.amount, 0);
 
+    // Categories can share near-identical colours; keep every segment distinguishable.
+    const rgb = (hex) => { const h = String(hex).replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.substr(i, 2), 16) || 0); };
+    const close = (a, b) => { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) < 70; };
+    const used = ['#7b8088']; // the grey "Other" colour is always taken
+    const pickColor = (preferred) => {
+      if (preferred && !used.some((u) => close(u, preferred))) return preferred;
+      return DONUT_FALLBACK.find((f) => !used.some((u) => close(u, f))) || preferred || DONUT_FALLBACK[0];
+    };
     const shown = [];
     let rest = 0;
     rows.forEach((r) => {
       if (shown.length < 5 && r.amount / total >= 0.06) {
         const cat = findCategory(r.name, 'expense');
-        shown.push({ ...r, color: (cat && cat.color) || DONUT_FALLBACK[shown.length % DONUT_FALLBACK.length] });
+        const color = pickColor(cat && cat.color);
+        used.push(color);
+        shown.push({ ...r, color });
       } else rest += r.amount;
     });
     if (rest > 0) shown.push({ name: 'Other', amount: rest, color: '#7b8088' });
 
-    const SW = 16, GAP = 5, R = 60, C = 2 * Math.PI * R;
+    const SW = 18, GAP = 6, R = 58, C = 2 * Math.PI * R;
     const single = shown.length === 1;
-    let svg = `<svg viewBox="0 0 160 160" aria-label="Spending by category">
-      <circle cx="80" cy="80" r="${R}" fill="none" stroke="var(--hm-dim)" stroke-width="${SW}"/>`;
+    let svg = `<svg viewBox="0 0 160 160" aria-label="Spending by category">`;
+    if (!shown.length) svg += `<circle cx="80" cy="80" r="${R}" fill="none" stroke="var(--hm-dim)" stroke-width="2" stroke-dasharray="2 8" stroke-linecap="round"/>`;
     let offset = 0;
     const finals = [];
     shown.forEach((r, i) => {
@@ -541,7 +563,9 @@
     });
     svg += '</svg>';
     const box = $('#hm-donut');
-    box.innerHTML = svg + `<div class="hm-donut-center"><b id="hm-donut-val">${fmtMoney(total, cur)}</b><span id="hm-donut-lbl">spent</span></div>`;
+    box.innerHTML = svg;
+    $('#hm-donut-val').textContent = fmtMoney(total, cur);
+    $('#hm-donut-lbl').textContent = 'spent';
     requestAnimationFrame(() => requestAnimationFrame(() => {
       box.querySelectorAll('.hm-seg').forEach((c, i) => { c.setAttribute('stroke-dasharray', finals[i]); });
     }));

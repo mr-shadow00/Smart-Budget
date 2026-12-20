@@ -2125,3 +2125,103 @@ a { color: var(--accent); }
     border-color: rgba(217, 142, 74, 0.45);
   }
 }
+
+
+/* donut: no text inside the ring, total sits above the legend */
+.hm-donut { width: 164px; height: 164px; flex: 0 0 164px; }
+.hm-donut svg { filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.35)); }
+[data-theme='light'] .hm-donut svg { filter: drop-shadow(0 6px 10px rgba(60, 45, 25, 0.18)); }
+.hm-seg.hover { stroke-width: 22; }
+.hm-donut-right { flex: 1 1 190px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.hm-donut-total { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--hm-border); }
+.hm-donut-total b { font-family: var(--font-mono); font-size: 17px; letter-spacing: -0.02em; white-space: nowrap; }
+.hm-donut-total span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.hm-donut-right .hm-donut-legend { flex: none; }
+
+
+/* phone: the month switcher is as wide as the balance card */
+@media (max-width: 759px) {
+  .hm-head { flex-direction: column; align-items: stretch; gap: 12px; }
+  .hm-monthnav { width: 100%; box-sizing: border-box; justify-content: space-between; }
+  .hm-monthnav .hm-month { flex: 1; text-align: center; }
+}
+
+
+/* =====================================================================
+   Ember glass (dark theme): a soft glow behind frosted-glass cards.
+   Everything in this block only applies to the dark theme.
+   ===================================================================== */
+html:not([data-theme='light']) { background: #0a0705; }
+html:not([data-theme='light']) body { background: transparent; }
+html:not([data-theme='light']) #screen-app { background: transparent; }
+html:not([data-theme='light']) body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(70% 30% at 92% 5%, rgba(255, 138, 48, 0.66), transparent 70%),
+    radial-gradient(55% 26% at 4% 30%, rgba(235, 84, 34, 0.40), transparent 70%),
+    radial-gradient(60% 28% at 96% 52%, rgba(255, 150, 60, 0.34), transparent 70%),
+    radial-gradient(65% 30% at 8% 88%, rgba(255, 120, 40, 0.36), transparent 70%),
+    radial-gradient(60% 26% at 92% 98%, rgba(255, 176, 92, 0.34), transparent 70%),
+    linear-gradient(180deg, #150d08 0%, #0b0806 55%, #120a06 100%);
+}
+html:not([data-theme='light']) .app-shell {
+  --muted: #bfb6ab;
+  --hm-card: linear-gradient(165deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.055) 48%, rgba(255,255,255,.035) 100%);
+  --hm-border: rgba(255, 255, 255, 0.16);
+  --hm-shadow: 0 18px 40px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.42), inset 0 0 0 1px rgba(255,255,255,.04), inset 0 -12px 24px rgba(0,0,0,.12);
+  --hm-shadow-sm: 0 10px 24px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.32), inset 0 0 0 1px rgba(255,255,255,.04);
+  --hm-soft: rgba(255, 255, 255, 0.085);
+  --hm-dim: rgba(255, 255, 255, 0.12);
+}
+html:not([data-theme='light']) :is(.hm-card, .topbar, .bottom-nav, .chart-card, .goal-card, .category-item, .owed-card, .owed-summary, .settings-group, #calendar-day-detail) {
+  -webkit-backdrop-filter: blur(28px) saturate(175%) brightness(1.04);
+  backdrop-filter: blur(28px) saturate(175%) brightness(1.04);
+}
+html:not([data-theme='light']) :is(.topbar, .bottom-nav) {
+  background: linear-gradient(180deg, rgba(255,255,255,.13), rgba(255,255,255,.06)) !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
+  box-shadow: 0 10px 30px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.4) !important;
+}
+html:not([data-theme='light']) .hm-tile-accent {
+  background: linear-gradient(150deg, rgba(250,172,100,.95), rgba(214,110,38,.92)) !important;
+  box-shadow: 0 14px 34px rgba(214,110,38,.35), inset 0 1px 0 rgba(255,255,255,.5) !important;
+}
+html:not([data-theme='light']) .hm-btn { background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.18); }
+html:not([data-theme='light']) .hm-btn-primary { background: var(--hm-grad); border-color: transparent; }
+
+/* =====================================================================
+   Ledger: every entry is its own card (phone and computer)
+   ===================================================================== */
+.app-shell {
+  --hm-row: linear-gradient(180deg, rgba(255,255,255,.82), rgba(250,247,241,.78));
+  --hm-row-hover: #ffffff;
+  --hm-row-shadow: 0 4px 14px rgba(60,45,25,.07), inset 0 1px 0 rgba(255,255,255,.95);
+}
+html:not([data-theme='light']) .app-shell {
+  --hm-row: linear-gradient(180deg, rgba(255,255,255,.085), rgba(255,255,255,.035));
+  --hm-row-hover: linear-gradient(180deg, rgba(255,255,255,.13), rgba(255,255,255,.06));
+  --hm-row-shadow: 0 6px 16px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.16);
+}
+.hm-ledger .tx-list { padding: 4px 8px 8px 4px; gap: 18px; }
+.hm-ledger .tx-group-date { border-bottom: none; padding-bottom: 0; margin-bottom: 10px; }
+.hm-ledger .tx-row {
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  border-radius: 18px;
+  background: var(--hm-row);
+  border: 1px solid var(--hm-border);
+  box-shadow: var(--hm-row-shadow);
+  transition: transform .15s ease, border-color .15s ease, background .15s ease;
+}
+.hm-ledger .tx-row:last-child { margin-bottom: 0; }
+.hm-ledger .tx-row.has-note:hover, .hm-ledger .tx-row.is-loan:hover { background: var(--hm-row-hover); }
+/* entries that move money to or from a savings goal or a loan keep their colour accent */
+.hm-ledger .tx-row.is-transfer { border-left: 1px solid var(--hm-border); padding-left: 14px; box-shadow: var(--hm-row-shadow), inset 3px 0 0 #5b7fa8; }
+.hm-ledger .tx-row.is-loan { border-left: 1px solid var(--hm-border); padding-left: 14px; box-shadow: var(--hm-row-shadow), inset 3px 0 0 #d98e4a; }
+@media (hover: hover) {
+  .hm-ledger .tx-row:hover { transform: translateY(-1px); border-color: rgba(217, 142, 74, 0.45); }
+}
+@media (max-width: 759px) {
+  .hm-ledger .tx-row { padding: 11px 12px; border-radius: 16px; gap: 10px; }
+  .hm-ledger .tx-list { padding: 2px 2px 6px 2px; }
+}
