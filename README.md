@@ -28,28 +28,30 @@ The app is protected by a 4 to 8 digit PIN that you choose the first time you op
 
 | Home (dark theme) | Home (light theme) |
 | :---: | :---: |
-| ![Home dashboard, dark theme](docs/screenshots/home-dark-v3.png) | ![Home dashboard, light theme](docs/screenshots/home-light-v3.png) |
+| ![Home dashboard, dark theme](docs/screenshots/home-dark-v4.png) | ![Home dashboard, light theme](docs/screenshots/home-light-v4.png) |
 
 | Charts | Calendar |
 | :---: | :---: |
-| ![Charts](docs/screenshots/charts-dark-v3.png) | ![Calendar of daily spending](docs/screenshots/calendar-dark-v3.png) |
+| ![Charts](docs/screenshots/charts-dark-v4.png) | ![Calendar of daily spending](docs/screenshots/calendar-dark-v4.png) |
 
 | Savings goals | Loan |
 | :---: | :---: |
-| ![Savings goals](docs/screenshots/saving-dark-v3.png) | ![Loans you gave and took](docs/screenshots/loan-dark-v3.png) |
+| ![Savings goals](docs/screenshots/saving-dark-v4.png) | ![Loans you gave and took](docs/screenshots/loan-dark-v4.png) |
 
 | Categories | PIN setup |
 | :---: | :---: |
-| ![Categories](docs/screenshots/categories-dark-v3.png) | ![PIN setup screen](docs/screenshots/setup-dark-v3.png) |
+| ![Categories](docs/screenshots/categories-dark-v4.png) | ![PIN setup screen](docs/screenshots/setup-dark-v4.png) |
 
 ### Phone
 
 <p align="center">
-  <img src="docs/screenshots/home-mobile-v3.png" width="280" alt="Home on a phone: balance card and tiles">
+  <img src="docs/screenshots/home-mobile-v4.png" width="230" alt="Home on a phone: balance card and tiles">
   &nbsp;&nbsp;&nbsp;
-  <img src="docs/screenshots/home-mobile-calendar-v3.png" width="280" alt="Home on a phone: calendar card with the selected day">
+  <img src="docs/screenshots/home-mobile-calendar-v4.png" width="230" alt="Home on a phone: calendar card with the selected day">
   &nbsp;&nbsp;&nbsp;
-  <img src="docs/screenshots/home-mobile-ledger-v3.png" width="280" alt="Home on a phone: every entry is its own card">
+  <img src="docs/screenshots/home-mobile-ledger-v4.png" width="230" alt="Home on a phone: every entry is its own card">
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/screenshots/home-mobile-entry-v4.png" width="230" alt="New entry pop-up in frosted glass">
 </p>
 
 > The screenshots show invented sample data created for this documentation.
@@ -64,7 +66,7 @@ The app is protected by a 4 to 8 digit PIN that you choose the first time you op
   - A spending donut that breaks the month down by category. Point at a segment or a legend row to see its amount and share.
   - A calendar card. It opens on today. Pick any day to see that day's entries, and use the arrows to change month.
   - A recent activity list that you can filter by All, Income or Expense and by All, Cash or Bank, and search by text.
-- The same card style on every tab, with a layout that adapts to phones, tablets and computers. In the dark theme the cards are frosted glass over a soft ember glow, and every entry in the activity list is its own card. The light theme uses clean white cards.
+- The same card style on every tab, with a layout that adapts to phones, tablets and computers. In the dark theme the cards are frosted glass over a soft ember glow, every entry in the activity list is its own card, and pop-ups, text boxes and buttons use the same frosted glass. The light theme uses clean white cards.
 - Charts for income against expenses over the last 12 months, and breakdowns of where your income comes from and where you spend.
 - A Calendar tab that shows the income and spending for every day of the month, and the entries for the day you pick.
 - Default categories for common income and expenses, plus your own categories with a colour and an icon.

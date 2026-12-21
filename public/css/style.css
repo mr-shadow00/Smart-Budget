@@ -2225,3 +2225,94 @@ html:not([data-theme='light']) .app-shell {
   .hm-ledger .tx-row { padding: 11px 12px; border-radius: 16px; gap: 10px; }
   .hm-ledger .tx-list { padding: 2px 2px 6px 2px; }
 }
+
+
+/* =====================================================================
+   Glass pop-ups, close buttons, text boxes and toggles
+   ===================================================================== */
+:is(.text-input, .search-input, .amount-input-wrap, .color-input, .pin-text-input, select, .seg, .chip:not(.active):not(.chip-add-new), .btn-secondary, .icon-btn) {
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+}
+.modal-backdrop { -webkit-backdrop-filter: blur(10px) saturate(130%); backdrop-filter: blur(10px) saturate(130%); }
+.modal-sheet { -webkit-backdrop-filter: blur(32px) saturate(180%) brightness(1.05); backdrop-filter: blur(32px) saturate(180%) brightness(1.05); }
+.hm-tip, .toast { -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%); }
+
+/* ---- dark theme ---- */
+html:not([data-theme='light']) .modal-backdrop { background: rgba(10, 6, 3, 0.42); }
+html:not([data-theme='light']) .modal-sheet {
+  background-color: rgba(22, 14, 9, 0.40);
+  background-image: linear-gradient(165deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.06) 45%, rgba(255,255,255,.04) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 -24px 60px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.42), inset 0 0 0 1px rgba(255,255,255,.04);
+}
+html:not([data-theme='light']) .modal-handle { background: rgba(255, 255, 255, 0.35); }
+html:not([data-theme='light']) :is(.text-input, .search-input, .amount-input-wrap, .color-input, .pin-text-input, select) {
+  background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.045));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.10), inset 0 2px 8px rgba(0,0,0,.20);
+}
+html:not([data-theme='light']) :is(.text-input, .search-input, .pin-text-input, select):focus,
+html:not([data-theme='light']) .amount-input-wrap:focus-within {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(217,142,74,.22), inset 0 1px 0 rgba(255,255,255,.12), inset 0 2px 8px rgba(0,0,0,.18);
+}
+html:not([data-theme='light']) .seg {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.10);
+}
+html:not([data-theme='light']) .chip:not(.active):not(.chip-add-new) {
+  background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.05));
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
+}
+html:not([data-theme='light']) .btn-secondary {
+  background: linear-gradient(180deg, rgba(255,255,255,.11), rgba(255,255,255,.055));
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 6px 16px rgba(0,0,0,.22);
+}
+html:not([data-theme='light']) .icon-btn {
+  background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.07));
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.32), 0 4px 12px rgba(0,0,0,.28);
+}
+html:not([data-theme='light']) .icon-btn:hover { background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,.1)); }
+html:not([data-theme='light']) :is(.hm-tip, .toast) {
+  background: rgba(28, 19, 12, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 12px 30px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.25);
+}
+html:not([data-theme='light']) select option { background: #1d1510; color: #f1ede4; }
+
+/* ---- light theme: lighter frosted version ---- */
+html[data-theme='light'] .modal-backdrop { background: rgba(60, 42, 20, 0.28); }
+html[data-theme='light'] .modal-sheet {
+  background: rgba(252, 249, 243, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 -20px 50px rgba(60,45,25,.22), inset 0 1px 0 rgba(255,255,255,.95);
+}
+html[data-theme='light'] :is(.text-input, .search-input, .amount-input-wrap, .color-input, .pin-text-input, select) {
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(32, 34, 31, 0.10);
+  box-shadow: inset 0 1px 2px rgba(60,45,25,.06);
+}
+html[data-theme='light'] .icon-btn {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(32, 34, 31, 0.10);
+  box-shadow: 0 3px 10px rgba(60,45,25,.10), inset 0 1px 0 rgba(255,255,255,.95);
+}
+html[data-theme='light'] .btn-secondary { background: rgba(255, 255, 255, 0.7); border: 1px solid rgba(32, 34, 31, 0.12); }
+html[data-theme='light'] .chip:not(.active):not(.chip-add-new) { background: rgba(255, 255, 255, 0.65); }
+html[data-theme='light'] :is(.hm-tip, .toast) { background: rgba(255, 252, 246, 0.82); }
+
+/* ---- smooth scrolling ---- */
+html { scroll-behavior: smooth; }
+/* phones: blurring every large card makes swiping stutter; the cards stay see-through */
+@media (max-width: 759px) {
+  html:not([data-theme='light']) :is(.hm-card, .chart-card, .goal-card, .category-item, .owed-card, .owed-summary, .settings-group, #calendar-day-detail) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
