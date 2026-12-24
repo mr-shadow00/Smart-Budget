@@ -143,15 +143,6 @@ Use the app's check for update option, or run `docker compose -f "Smart Budget c
 
 Back up `/DATA/AppData/smart-budget/data`, remove the old container, then add the app with the new compose file. After you confirm your data is there, the old app files can be deleted. Keep the `data` folder.
 
-### Publishing a new version (maintainer)
-
-```bash
-docker build -t mrshadow00/smart-budget:VERSION -t mrshadow00/smart-budget:latest .
-docker push mrshadow00/smart-budget:VERSION
-docker push mrshadow00/smart-budget:latest
-```
-
-
 ## Configuration
 
 | Variable | Default in compose | Description |
