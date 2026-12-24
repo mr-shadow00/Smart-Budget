@@ -112,11 +112,12 @@ smart-budget/
 │   ├── css/
 │   ├── js/
 │   └── icons/
+├── Dockerfile
+├── .dockerignore
 ├── package.json
 ├── package-lock.json
 ├── Smart Budget compose.yaml  Docker Compose file for ZimaOS / CasaOS
 ├── dashboard icon.txt         Link to an icon you can use on your dashboard
-├── .dockerignore
 ├── .gitignore
 └── docs/
     └── screenshots/           Images used in this README
@@ -124,36 +125,32 @@ smart-budget/
 
 ## Installation on ZimaOS or CasaOS
 
-### 1. Copy the files to your server
+The app comes as a ready-made Docker image, `mrshadow00/smart-budget:latest`. You don't need to copy any app files to the server.
 
-Create the folder `/DATA/AppData/smart-budget/app` on your server and copy these items into it. The `docs` folder and the compose file do not need to be copied.
+### 1. Add the app
 
-```text
-/DATA/AppData/smart-budget/
-├── app/
-│   ├── server/              <- copy the whole folder
-│   ├── public/              <- copy the whole folder
-│   ├── package.json         <- copy
-│   ├── package-lock.json    <- copy
-│   └── node_modules/        <- created automatically on first start
-└── data/                    <- created automatically
-    └── db.json                  all of your budget data
+Import `Smart Budget compose.yaml` as a custom app (or run `docker compose -f "Smart Budget compose.yaml" up -d`). Check the settings in the file first, such as the time zone or passwords. Your data is stored in `/DATA/AppData/smart-budget/data`.
+
+### 2. Open it
+
+Open the app's port in your browser and finish the first-run setup.
+
+### Updating
+
+Use the app's check for update option, or run `docker compose -f "Smart Budget compose.yaml" pull` followed by `docker compose -f "Smart Budget compose.yaml" up -d`. The data folder is kept.
+
+### Moving from the old file-copy install
+
+Back up `/DATA/AppData/smart-budget/data`, remove the old container, then add the app with the new compose file. After you confirm your data is there, the old app files can be deleted. Keep the `data` folder.
+
+### Publishing a new version (maintainer)
+
+```bash
+docker build -t mrshadow00/smart-budget:VERSION -t mrshadow00/smart-budget:latest .
+docker push mrshadow00/smart-budget:VERSION
+docker push mrshadow00/smart-budget:latest
 ```
 
-### 2. Add the app
-
-1. Open the **Custom Install** option in your ZimaOS or CasaOS dashboard.
-2. Choose **Import** and paste the contents of `Smart Budget compose.yaml`.
-3. Replace `your-time-zone` in the `TZ` line with your own time zone, for example `Asia/Dhaka`.
-4. Click **Install**.
-
-The first start downloads the dependencies, so it needs an internet connection and can take a minute or two. After that, open `http://<server-ip>:8090`.
-
-> **Port note:** the compose file publishes Smart Budget on host port `8090`, the same port used by the Secret Generator compose file. If you run both apps, change the first number in one of the `ports` entries.
-
-### 3. Choose your PIN
-
-The first time you open the app, it asks you to create a PIN of 4 to 8 digits. You will use it to log in from then on.
 
 ## Configuration
 
@@ -205,7 +202,6 @@ Open `http://localhost:3000`. Data is stored in a `data` folder inside the proje
 
 | Problem | What to check |
 | --- | --- |
-| The page does not load right after installing | The first start is downloading dependencies. Wait a minute and refresh. |
 | "Too many attempts" at login | Wait 15 minutes and try again. |
 | I forgot my PIN | The app has no PIN reset. Keep your PIN somewhere safe, and keep regular backups. |
 | The port is already in use | Another app uses `8090`. Change the first number in the `ports` entry. |
