@@ -139,10 +139,6 @@ Open the app's port in your browser and finish the first-run setup.
 
 Use the app's check for update option, or run `docker compose -f "Smart Budget compose.yaml" pull` followed by `docker compose -f "Smart Budget compose.yaml" up -d`. The data folder is kept.
 
-### Moving from the old file-copy install
-
-Back up `/DATA/AppData/smart-budget/data`, remove the old container, then add the app with the new compose file. After you confirm your data is there, the old app files can be deleted. Keep the `data` folder.
-
 ## Configuration
 
 | Variable | Default in compose | Description |
