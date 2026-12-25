@@ -1,7 +1,7 @@
 // server/routes/transactions.js
 const express = require('express');
 const { load, save, withLock, genId } = require('../db');
-const { computeWallets, commit } = require('../wallets');
+const { computeWallets, commit, banksOf, hasBankEntries } = require('../wallets');
 
 const router = express.Router();
 
@@ -24,7 +24,7 @@ function isValidDate(d) {
 }
 
 function sanitizeTransaction(body) {
-  const { type, amount, description, category, date, note, method } = body || {};
+  const { type, amount, description, category, date, note, method, bankId } = body || {};
   if (!isValidType(type)) return { error: 'type must be "income" or "expense"' };
   if (!isValidAmount(amount)) return { error: 'amount must be a positive number' };
   if (!isValidDate(date)) return { error: 'date must be in YYYY-MM-DD format' };
@@ -36,7 +36,8 @@ function sanitizeTransaction(body) {
       category: (category || '').toString().slice(0, 100),
       date,
       note: (note || '').toString().slice(0, 1000),
-      method: cleanMethod(method)
+      method: cleanMethod(method),
+      bankId: method === 'bank' ? String(bankId || '') : ''
     }
   };
 }
@@ -110,6 +111,8 @@ router.get('/summary', (req, res) => {
 
   res.json({
     bankBalance: wallets.bank,
+    bankUnassigned: !banksOf(db).length && hasBankEntries(db),
+    banks: banksOf(db).map((b) => ({ id: b.id, name: b.name, balance: wallets.banks[b.id] })),
     cashBalance: wallets.cash,
     income: r2(income),
     expense: r2(expense),

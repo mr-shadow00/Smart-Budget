@@ -315,6 +315,7 @@
     items.sort((a, b) =>
       a.date < b.date ? 1 : a.date > b.date ? -1 : (b.createdAt || 0) - (a.createdAt || 0));
     renderTxList(items);
+    requestAnimationFrame(fitLedger);
   }
 
   function loanLedgerEvents(loans, month) {
@@ -341,6 +342,7 @@
         amount: loan.amount,
         moneyIn,
         method,
+        bankId: phase === 'settled' && loan.settleMethod ? loan.settleBankId : loan.bankId,
         date,
         createdAt
       });
@@ -535,8 +537,10 @@
     };
     const shown = [];
     let rest = 0;
+    // Name the top four; a lone fifth is named too rather than shown as "Other".
+    const named = rows.length <= 5 ? 5 : 4;
     rows.forEach((r) => {
-      if (shown.length < 5 && r.amount / total >= 0.06) {
+      if (shown.length < named) {
         const cat = findCategory(r.name, 'expense');
         const color = pickColor(cat && cat.color);
         used.push(color);
@@ -551,8 +555,13 @@
     if (!shown.length) svg += `<circle cx="80" cy="80" r="${R}" fill="none" stroke="var(--hm-dim)" stroke-width="2" stroke-dasharray="2 8" stroke-linecap="round"/>`;
     let offset = 0;
     const finals = [];
+    // Tiny slices get a minimum length so their dots never pile on each other.
+    const MIN = SW + GAP;
+    const tiny = shown.filter((r) => (r.amount / total) * C < MIN);
+    const bigSum = total - tiny.reduce((n, r) => n + r.amount, 0);
+    const bigC = C - tiny.length * MIN;
     shown.forEach((r, i) => {
-      const len = (r.amount / total) * C;
+      const len = tiny.includes(r) ? MIN : (r.amount / bigSum) * bigC;
       const L = single ? C : Math.max(0.01, len - SW - GAP);
       const start = single ? 0 : offset + SW / 2 + GAP / 2;
       finals.push(`${L} ${C - L}`);
@@ -674,6 +683,8 @@
     $('#hero-income').textContent = fmtMoney(summary.income, cur);
     $('#hero-expense').textContent = fmtMoney(summary.expense, cur);
     state.wallets = { bank: summary.bankBalance, cash: summary.cashBalance };
+    state.bankUnassigned = summary.bankUnassigned;
+    setBanks(summary.banks);
     $('#hero-bank').innerHTML = moneyHtml(summary.bankBalance, cur);
     $('#hero-cash').innerHTML = moneyHtml(summary.cashBalance, cur);
     $('#hero-alltime').innerHTML = moneyHtml(summary.allTimeBalance, cur);
@@ -1029,7 +1040,7 @@
         <div class="tx-icon" style="background:${color}22">${icon}</div>
         <div class="tx-main">
           <div class="tx-desc">${escapeHtml(t.description || t.category || 'Untitled')}</div>
-          <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method)}${isTransfer ? '<span class="tx-transfer-tag">↔ Savings transfer</span>' : ''}</div>
+          <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method, t.bankId)}${isTransfer ? '<span class="tx-transfer-tag">↔ Savings transfer</span>' : ''}</div>
         </div>
         <div class="tx-amount ${t.type}">${fmtSigned(t.type === 'income' ? '+' : '−', t.amount, cur)}</div>
       `;
@@ -1039,8 +1050,8 @@
 
   // Small tag showing where the money sits. Older entries have no method,
   // so they get no tag at all.
-  function methodTag(method) {
-    if (method === 'bank') return '<span class="tx-method-tag bank">🏦 Bank</span>';
+  function methodTag(method, bankId) {
+    if (method === 'bank') return '<span class="tx-method-tag bank">🏦 ' + escapeHtml(bankName(bankId)) + '</span>';
     if (method === 'cash') return '<span class="tx-method-tag cash">💵 Cash</span>';
     return '';
   }
@@ -1059,6 +1070,20 @@
   }
 
   let lastRenderedIds = new Set();
+  // Wide screens cap the ledger's height. Stretch it just enough that the
+  // last visible row is shown whole instead of being cut in half.
+  function fitLedger() {
+    const card = $('.hm-ledger'), list = $('#tx-list');
+    card.style.maxHeight = '';
+    if (getComputedStyle(list).overflowY !== 'auto' || !list.clientHeight) return;
+    list.scrollTop = 0;
+    const pad = parseFloat(getComputedStyle(list).paddingBottom) || 0;
+    const edge = list.getBoundingClientRect().bottom - pad;
+    const cut = [...list.querySelectorAll('.tx-row')].find((r) => r.getBoundingClientRect().bottom > edge + 0.5);
+    if (cut) card.style.maxHeight = `${card.getBoundingClientRect().height + cut.getBoundingClientRect().bottom - edge}px`;
+  }
+  window.addEventListener('resize', () => requestAnimationFrame(fitLedger));
+
   function renderTxList(transactions) {
     const listEl = $('#tx-list');
     const emptyEl = $('#tx-empty');
@@ -1101,7 +1126,7 @@
             <div class="tx-icon" style="background:#d98e4a22">🤝</div>
             <div class="tx-main">
               <div class="tx-desc">${escapeHtml(t.desc)}</div>
-              <div class="tx-cat"><span class="tx-loan-tag">🤝 Loan</span>${methodTag(t.method)}${t.note ? `<span>${escapeHtml(t.note)}</span>` : ''}</div>
+              <div class="tx-cat"><span class="tx-loan-tag">🤝 Loan</span>${methodTag(t.method, t.bankId)}${t.note ? `<span>${escapeHtml(t.note)}</span>` : ''}</div>
             </div>
             <div class="tx-amount ${t.moneyIn ? 'income' : 'expense'}">${fmtSigned(t.moneyIn ? '+' : '−', t.amount, state.settings.currency)}</div>
             <span class="tx-loan-go" aria-hidden="true">›</span>
@@ -1117,7 +1142,7 @@
           row.innerHTML = `
             <div class="tx-icon" style="background:#6b7a8f22">🔄</div>
             <div class="tx-main">
-              <div class="tx-desc">${toCash ? 'Bank → Cash' : 'Cash → Bank'}</div>
+              <div class="tx-desc">${escapeHtml(t.from === 'bank' ? bankName(t.fromBank) : 'Cash')} → ${escapeHtml(t.to === 'bank' ? bankName(t.toBank) : 'Cash')}</div>
               <div class="tx-cat"><span class="tx-transfer-tag">↔ Change</span>${t.note ? `<span>${escapeHtml(t.note)}</span>` : ''}</div>
             </div>
             <div class="tx-amount change">${fmtMoney(t.amount, state.settings.currency).replace(/^-/, '')}</div>
@@ -1154,7 +1179,7 @@
           <div class="tx-icon" style="background:${color}22">${icon}</div>
           <div class="tx-main">
             <div class="tx-desc">${escapeHtml(t.description || t.category || 'Untitled')}</div>
-            <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method)}${isTransfer ? '<span class="tx-transfer-tag">↔ Savings transfer</span>' : ''}${hasNote ? '<span class="tx-note-dot">🗒️ Note</span>' : ''}</div>
+            <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method, t.bankId)}${isTransfer ? '<span class="tx-transfer-tag">↔ Savings transfer</span>' : ''}${hasNote ? '<span class="tx-note-dot">🗒️ Note</span>' : ''}</div>
           </div>
           <div class="tx-amount ${t.type}">${fmtSigned(t.type === 'income' ? '+' : '−', t.amount, state.settings.currency)}</div>
           <button class="tx-delete-btn" aria-label="Delete entry" title="Delete entry">
@@ -1420,7 +1445,7 @@
     const isWithdraw = depositMode === 'withdraw';
     try {
       const endpoint = isWithdraw ? `/savings/${depositingGoalId}/withdraw` : `/savings/${depositingGoalId}/deposit`;
-      const res = await api(endpoint, { method: 'POST', body: { amount, method: getSegMethod('#goal-deposit-method-seg') } });
+      const res = await api(endpoint, { method: 'POST', body: { amount, method: getSegMethod('#goal-deposit-method-seg'), bankId: $('#goal-deposit-bank').dataset.bank } });
       const idx = state.savings.findIndex((g) => g.id === depositingGoalId);
       if (idx !== -1) state.savings[idx] = res.goal;
       closeDepositModal();
@@ -1568,7 +1593,7 @@
         <div class="owed-avatar">${initial}</div>
         <div class="owed-main">
           <div class="owed-name">${escapeHtml(loan.name)}</div>
-          <div class="owed-meta">${dirTag}${methodTag(loan.method)}<span>${escapeHtml(dateLine)}</span></div>
+          <div class="owed-meta">${dirTag}${methodTag(loan.method, loan.bankId)}<span>${escapeHtml(dateLine)}</span></div>
           ${loan.description ? `<div class="owed-desc">${escapeHtml(loan.description)}</div>` : ''}
         </div>
         <div class="owed-side">
@@ -1602,6 +1627,7 @@
     $('#settle-modal-title').textContent = borrowed ? `Repay ${loan.name}` : `${loan.name} paid back`;
     $('#settle-method-label').textContent = borrowed ? 'Pay it from' : 'Money goes into';
     $('#settle-save-btn').textContent = borrowed ? 'Confirm repayment' : 'Confirm paid back';
+    $('#settle-bank').dataset.bank = loan.bankId || (state.banks[0] || {}).id || '';
     setSegMethod('#settle-method-seg', loan.method === 'bank' ? 'bank' : 'cash');
     $('#settle-modal-backdrop').classList.add('open');
     showWalletHint('#settle-modal-backdrop');
@@ -1613,12 +1639,12 @@
     if (!loan) return;
     const method = getSegMethod('#settle-method-seg');
     try {
-      await api(`/loans/${loan.id}/paid`, { method: 'POST', body: { method } });
+      await api(`/loans/${loan.id}/paid`, { method: 'POST', body: { method, bankId: $('#settle-bank').dataset.bank } });
       closeSettleModal();
       const amt = fmtMoney(loan.amount, state.settings.currency);
       toast(loan.direction === 'borrowed'
         ? `${amt} repaid to ${loan.name}`
-        : `${amt} from ${loan.name} is back in your ${method}`);
+        : `${amt} from ${loan.name} is back in your ${method === 'bank' ? bankName($('#settle-bank').dataset.bank) : 'cash'}`);
       await loadOwed();
     } catch (err) {
       $('#settle-modal-error').textContent = err.message || 'Could not update this loan.';
@@ -1684,6 +1710,7 @@
       description: $('#loan-description').value.trim(),
       date: $('#loan-date').value,
       method: getSegMethod('#loan-method-seg'),
+      bankId: $('#loan-bank').dataset.bank,
       direction: getLoanDirection()
     };
     if (!body.name) {
@@ -1728,6 +1755,7 @@
     $('#tx-modal-title').textContent = 'New entry';
     $('#tx-modal-error').textContent = '';
 
+    $$('.bank-pick').forEach((el) => { el.dataset.mode = ''; });
     setTxType('expense');
     setSegMethod('#tx-method-seg', 'cash');
     $$('#tx-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.dir === 'cash-bank'));
@@ -1781,6 +1809,8 @@
     try {
       const sum = await api('/transactions/summary');
       state.wallets = { bank: sum.bankBalance, cash: sum.cashBalance };
+      state.bankUnassigned = sum.bankUnassigned;
+      setBanks(sum.banks);
       const cur = state.settings.currency;
       $$(modalSel + ' .wallet-hint').forEach((el) => {
         el.textContent = `Available: 💵 ${fmtMoney(sum.cashBalance, cur)} · 🏦 ${fmtMoney(sum.bankBalance, cur)}`;
@@ -1788,8 +1818,109 @@
     } catch (e) { /* hint is optional */ }
   }
 
+  /* ---- multiple bank accounts ---- */
+  const bankName = (id) => {
+    const list = state.banks || [];
+    const b = list.find((x) => x.id === id) || list[0];
+    return b ? b.name : 'Bank';
+  };
+
+  function setBanks(banks) {
+    state.banks = banks || [];
+    const cur = state.settings.currency;
+    $('#hm-bank-list').innerHTML = state.banks.map((b) =>
+      `<li><span>${escapeHtml(b.name)}</span><b>${fmtMoney(b.balance, cur)}</b></li>`).join('') || '<li>No banks yet. Add one from Income or Expense.</li>';
+    $$('.bank-pick').forEach(renderPicker);
+  }
+
+  // The unfolding list inside a form. The chosen account is kept in el.dataset.bank.
+  // Only the New entry sheet offers adding and renaming.
+  function renderPicker(el) {
+    const banks = state.banks || [];
+    const cur = state.settings.currency;
+    const manage = el.id === 'tx-bank' || el.id === 'tx-to-bank';
+    const mode = el.dataset.mode || '';
+    const claim = state.bankUnassigned;
+    if (!banks.some((b) => b.id === el.dataset.bank)) {
+      let last = '';
+      try { last = localStorage.getItem('lastBank') || ''; } catch (e) { /* optional */ }
+      el.dataset.bank = banks.some((b) => b.id === last) ? last : (banks[0] ? banks[0].id : '');
+    }
+    let html = el.dataset.label ? `<p class="bank-title">${el.dataset.label}</p>` : '';
+    html += banks.map((b, i) => mode === 'edit'
+      ? `<div class="bank-edit"><input value="${escapeHtml(b.name).replace(/"/g, '&quot;')}" data-id="${b.id}" data-i="${i}" maxlength="30" aria-label="Bank name">${banks.length ? `<button type="button" data-remove="${b.id}">Remove</button>` : ''}</div>`
+      : `<button type="button" class="bank-row" data-id="${b.id}" aria-pressed="${b.id === el.dataset.bank}"><span>${escapeHtml(b.name)}</span><b>${fmtMoney(b.balance, cur)}</b></button>`).join('');
+    if (mode === 'add') {
+      html += `<div class="bank-new"><input class="new-name" placeholder="Bank name" maxlength="30" aria-label="Bank name">${claim ? `<p class="bank-title">Your current bank money, ${fmtMoney(state.wallets.bank, cur)}, will go into this bank.</p>` : ''}<input ${claim ? 'hidden' : ''} class="new-opening" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Money in it now (optional)" aria-label="Money in it now"><button type="button" data-act="save">Add bank</button><button type="button" data-act="cancel">Cancel</button></div>`;
+    } else if (mode === 'edit') {
+      html += '<div class="bank-tools"><button type="button" data-act="rename">Save names</button><button type="button" data-act="cancel">Cancel</button></div>';
+    } else if (manage) {
+      html += `<div class="bank-tools"><button type="button" data-act="add">+ Add bank</button>${banks.length ? '<button type="button" data-act="edit">Edit names</button>' : ''}</div>`;
+    }
+    el.firstElementChild.innerHTML = `<div class="bank-box">${html}<p class="bank-error" role="alert"></p></div>`;
+  }
+
+  async function onPickerClick(e) {
+    const el = e.currentTarget;
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const { id, act, remove } = btn.dataset;
+    if (id) {
+      el.dataset.bank = id;
+      try { localStorage.setItem('lastBank', id); } catch (err) { /* optional */ }
+      renderPicker(el);
+      return;
+    }
+    if (act === 'add' || act === 'edit' || act === 'cancel') {
+      el.dataset.mode = act === 'cancel' ? '' : act;
+      renderPicker(el);
+      return;
+    }
+    try {
+      let added = '';
+      if (remove) {
+        await api(`/banks/${remove}`, { method: 'DELETE' });
+      } else if (act === 'save') {
+        const res = await api('/banks', { method: 'POST', body: { name: el.querySelector('.new-name').value, opening: Number(el.querySelector('.new-opening').value) || 0 } });
+        added = res.bank.id;
+      } else if (act === 'rename') {
+        for (const input of el.querySelectorAll('.bank-edit input')) {
+          if (input.value.trim() !== bankName(input.dataset.id)) await api(`/banks/${input.dataset.id}`, { method: 'PUT', body: { name: input.value } });
+        }
+      }
+      if (added) el.dataset.bank = added;
+      el.dataset.mode = '';
+      await showWalletHint('#tx-modal-backdrop');
+      loadHome();
+    } catch (err) {
+      el.querySelector('.bank-error').textContent = err.message || 'Could not save the bank.';
+    }
+  }
+
+  function syncPickers() {
+    const open = (id, on) => {
+      const el = $(id);
+      el.classList.toggle('open', on);
+      el.inert = !on;
+    };
+    ['tx', 'loan', 'settle', 'goal-deposit'].forEach((k) =>
+      open(`#${k}-bank`, getSegMethod(`#${k}-method-seg`) === 'bank'));
+    const change = $('#tx-type-seg .seg-btn.active').dataset.type === 'change';
+    if (change) open('#tx-bank', false);
+    const [from, to] = $('#tx-direction-seg .seg-btn.active').dataset.dir.split('-');
+    open('#tx-from-bank', change && from === 'bank');
+    open('#tx-to-bank', change && to === 'bank');
+    // Bank to bank: start "To" on a different account than "From".
+    const a = $('#tx-from-bank'), b = $('#tx-to-bank');
+    if (change && from === to && a.dataset.bank === b.dataset.bank) {
+      const other = (state.banks || []).find((x) => x.id !== a.dataset.bank);
+      if (other) { b.dataset.bank = other.id; renderPicker(b); }
+    }
+  }
+
   function setSegMethod(segSelector, method) {
     $$(segSelector + ' .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.method === method));
+    syncPickers();
   }
   function getSegMethod(segSelector) {
     const active = $(segSelector + ' .seg-btn.active');
@@ -1809,6 +1940,7 @@
     $('#tx-modal-title').textContent = isChange ? 'Change bank ⇄ cash' : 'New entry';
     $('#tx-save-btn').textContent = isChange ? 'Save change' : 'Save entry';
     if (!isChange) renderTxCategoryChips(type, selectedTxCategory);
+    syncPickers();
   }
 
   async function saveTx() {
@@ -1827,7 +1959,7 @@
       const dir = $('#tx-direction-seg .seg-btn.active').dataset.dir;
       const [from, to] = dir.split('-');
       try {
-        await api('/transfers', { method: 'POST', body: { from, to, amount, date, note: $('#tx-note').value.trim() } });
+        await api('/transfers', { method: 'POST', body: { from, to, fromBank: $('#tx-from-bank').dataset.bank, toBank: $('#tx-to-bank').dataset.bank, amount, date, note: $('#tx-note').value.trim() } });
         closeTxModal();
         toast('Money moved');
         loadHome();
@@ -1843,7 +1975,8 @@
       category: selectedTxCategory || '',
       date: $('#tx-date').value,
       note: $('#tx-note').value.trim(),
-      method: getSegMethod('#tx-method-seg')
+      method: getSegMethod('#tx-method-seg'),
+      bankId: $('#tx-bank').dataset.bank
     };
     if (!amount || amount <= 0) {
       $('#tx-modal-error').textContent = 'Enter an amount greater than zero.';
@@ -2102,6 +2235,17 @@
       $$('#tx-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
     });
     $('#tx-save-btn').addEventListener('click', saveTx);
+    $$('.bank-pick').forEach((el) => el.addEventListener('click', onPickerClick));
+    $('#tx-direction-seg').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      $$('#tx-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      syncPickers();
+    });
+    $('#hm-bank-toggle').addEventListener('click', (e) => {
+      const open = $('#hm-bank-drop').classList.toggle('open');
+      e.currentTarget.setAttribute('aria-expanded', open);
+    });
     $('#tx-method-seg').addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
       if (!btn) return;

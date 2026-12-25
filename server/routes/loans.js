@@ -31,7 +31,7 @@ function dirOf(l) {
 }
 
 function sanitizeLoan(body) {
-  const { name, amount, description, date, method, direction } = body || {};
+  const { name, amount, description, date, method, direction, bankId } = body || {};
   if (!name || typeof name !== 'string' || !name.trim()) {
     return { error: 'Enter the name of the person.' };
   }
@@ -44,7 +44,8 @@ function sanitizeLoan(body) {
       amount: Math.round(amount * 100) / 100,
       description: (description || '').toString().trim().slice(0, 300),
       date,
-      method: cleanMethod(method) || 'bank'
+      method: cleanMethod(method) || 'bank',
+      bankId: String(bankId || '')
     }
   };
 }
@@ -107,6 +108,7 @@ router.post('/:id/paid', async (req, res) => {
     loan.paidBack = true;
     loan.paidBackDate = new Date().toISOString().slice(0, 10);
     loan.settleMethod = cleanMethod((req.body || {}).method) || loan.method || 'bank';
+    loan.settleBankId = String((req.body || {}).bankId || loan.bankId || '');
     updated = loan;
     blocked = commit(data, before);
   });

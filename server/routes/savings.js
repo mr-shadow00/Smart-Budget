@@ -148,6 +148,7 @@ router.post('/:id/deposit', async (req, res) => {
       date: new Date().toISOString().slice(0, 10),
       note: (note || '').toString().slice(0, 200),
       method,
+      bankId: String(req.body.bankId || ''),
       source: 'savings',
       goalId: goal.id,
       createdAt: Date.now()
@@ -200,6 +201,7 @@ router.post('/:id/withdraw', async (req, res) => {
       date: new Date().toISOString().slice(0, 10),
       note: (note || '').toString().slice(0, 200),
       method,
+      bankId: String(req.body.bankId || ''),
       source: 'savings',
       goalId: goal.id,
       createdAt: Date.now()

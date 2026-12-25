@@ -100,9 +100,10 @@
             </div>
             <div class="hm-wallets">
               <div class="hm-wallet"><span class="hm-wallet-label">💵 Cash</span><span class="hm-wallet-val" id="hero-cash">$0.00</span></div>
-              <div class="hm-wallet"><span class="hm-wallet-label">🏦 Bank</span><span class="hm-wallet-val" id="hero-bank">$0.00</span></div>
+              <button type="button" class="hm-wallet" id="hm-bank-toggle" aria-expanded="false" aria-controls="hm-bank-drop"><span class="hm-wallet-label">🏦 Bank <i class="chev"></i></span><span class="hm-wallet-val" id="hero-bank">$0.00</span></button>
               <div class="hm-wallet"><span class="hm-wallet-label">All-time</span><span class="hm-wallet-val" id="hero-alltime">$0.00</span></div>
             </div>
+            <div class="drop" id="hm-bank-drop"><div><ul class="bank-list" id="hm-bank-list"></ul></div></div>
           </div>
 
           <!-- Stat tiles -->
@@ -495,13 +496,16 @@
     <div class="seg hidden" id="tx-direction-seg">
       <button class="seg-btn active" data-dir="cash-bank">💵 Cash → 🏦 Bank</button>
       <button class="seg-btn" data-dir="bank-cash">🏦 Bank → 💵 Cash</button>
+      <button class="seg-btn" data-dir="bank-bank">🏦 Bank → 🏦 Bank</button>
     </div>
+    <div class="drop bank-pick" id="tx-from-bank" data-label="From bank"><div></div></div><div class="drop bank-pick" id="tx-to-bank" data-label="To bank"><div></div></div>
     <div class="wallet-hint" id="tx-change-hint"></div>
 
     <div class="seg" id="tx-method-seg">
       <button class="seg-btn active" data-method="cash">Cash</button>
       <button class="seg-btn" data-method="bank">Bank</button>
     </div>
+    <div class="drop bank-pick" id="tx-bank" data-label=""><div></div></div>
     <div class="wallet-hint" id="tx-wallet-hint"></div>
 
     <label class="field-label">Amount</label>
@@ -614,6 +618,7 @@
       <button class="seg-btn active" data-method="cash">💵 Cash</button>
       <button class="seg-btn" data-method="bank">🏦 Bank</button>
     </div>
+    <div class="drop bank-pick" id="goal-deposit-bank" data-label=""><div></div></div>
     <div class="wallet-hint"></div>
 
     <label class="field-label" id="goal-deposit-amount-label">Amount to add</label>
@@ -649,6 +654,7 @@
       <button class="seg-btn active" data-method="cash">💵 Cash</button>
       <button class="seg-btn" data-method="bank">🏦 Bank</button>
     </div>
+    <div class="drop bank-pick" id="loan-bank" data-label=""><div></div></div>
     <div class="wallet-hint"></div>
 
     <label class="field-label" id="loan-name-label">Lent to</label>
@@ -687,6 +693,7 @@
       <button class="seg-btn active" data-method="cash">💵 Cash</button>
       <button class="seg-btn" data-method="bank">🏦 Bank</button>
     </div>
+    <div class="drop bank-pick" id="settle-bank" data-label=""><div></div></div>
     <div class="wallet-hint"></div>
     <div id="settle-modal-error" class="auth-error"></div>
     <div class="modal-actions">

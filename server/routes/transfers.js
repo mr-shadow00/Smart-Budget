@@ -23,10 +23,10 @@ router.get('/', (req, res) => {
 
 // POST /api/transfers  { from: 'bank'|'cash', to: 'cash'|'bank', amount, date, note? }
 router.post('/', async (req, res) => {
-  const { from, to, amount, date, note } = req.body || {};
+  const { from, to, amount, date, note, fromBank, toBank } = req.body || {};
   const ok = (v) => v === 'bank' || v === 'cash';
-  if (!ok(from) || !ok(to) || from === to) {
-    return res.status(400).json({ error: 'invalid_transfer', message: 'Choose bank to cash or cash to bank.' });
+  if (!ok(from) || !ok(to) || (from === to && (from !== 'bank' || !fromBank || !toBank || fromBank === toBank))) {
+    return res.status(400).json({ error: 'invalid_transfer', message: 'Choose two different places to move money between.' });
   }
   if (typeof amount !== 'number' || !isFinite(amount) || amount <= 0) {
     return res.status(400).json({ error: 'invalid_transfer', message: 'amount must be a positive number' });
@@ -39,6 +39,8 @@ router.post('/', async (req, res) => {
     id: genId('trf'),
     from,
     to,
+    fromBank: from === 'bank' ? String(fromBank || '') : '',
+    toBank: to === 'bank' ? String(toBank || '') : '',
     amount: Math.round(amount * 100) / 100,
     date,
     note: (note || '').toString().slice(0, 300),

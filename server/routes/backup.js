@@ -1,6 +1,7 @@
 // server/routes/backup.js
 const express = require('express');
 const { load, save, withLock } = require('../db');
+const { banksOf } = require('../wallets');
 
 const router = express.Router();
 
@@ -14,7 +15,8 @@ router.get('/export', (req, res) => {
     transactions: db.transactions,
     savings: db.savings || [],
     loans: db.loans || [],
-    transfers: db.transfers || []
+    transfers: db.transfers || [],
+    banks: db.banks || []
   };
   res.setHeader('Content-Type', 'application/json');
   res.setHeader(
@@ -51,7 +53,7 @@ router.get('/export.csv', (req, res) => {
     (t.amount || 0).toFixed(2),
     t.note || '',
     t.source === 'savings' ? 'Savings transfer' : '',
-    t.method === 'bank' ? 'Bank' : t.method === 'cash' ? 'Cash' : ''
+    t.method === 'bank' ? (banksOf(db).find((b) => b.id === t.bankId) || banksOf(db)[0] || { name: 'Bank' }).name : t.method === 'cash' ? 'Cash' : ''
   ]);
 
   const csv = [header, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n');
@@ -86,6 +88,7 @@ router.post('/import', async (req, res) => {
     // Same for loans: backups made before "Owed to Me" existed keep current loans.
     data.loans = Array.isArray(body.loans) ? body.loans : (data.loans || []);
     data.transfers = Array.isArray(body.transfers) ? body.transfers : (data.transfers || []);
+    data.banks = Array.isArray(body.banks) ? body.banks : (data.banks || []);
     if (body.settings && typeof body.settings === 'object') {
       data.settings = { ...data.settings, ...body.settings };
     }

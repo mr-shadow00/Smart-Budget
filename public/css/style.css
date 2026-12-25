@@ -2316,3 +2316,39 @@ html { scroll-behavior: smooth; }
   }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---- multiple bank accounts ---- */
+.drop { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .25s ease, visibility .25s; flex-shrink: 0; }
+.drop > div { overflow: hidden; min-height: 0; }
+.drop.open { grid-template-rows: 1fr; visibility: visible; }
+button.hm-wallet { font: inherit; color: inherit; cursor: pointer; text-align: left; }
+button.hm-wallet[aria-expanded="true"] { border-color: var(--accent); }
+.chev { display: inline-block; width: 6px; height: 6px; margin-left: 3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+[aria-expanded="true"] .chev { transform: translateY(1px) rotate(225deg); }
+.bank-list { list-style: none; margin: 10px 0 0; padding: 2px 14px; background: var(--hm-soft); border-radius: 14px; }
+.bank-list li, .bank-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.bank-list li { padding: 11px 0; font-size: 14px; }
+.bank-list li + li { border-top: 1px solid var(--line); }
+.bank-list b, .bank-row b { font-family: var(--font-mono); font-weight: 600; white-space: nowrap; }
+.bank-list span, .bank-row span { min-width: 0; overflow-wrap: anywhere; }
+.bank-box { margin: 8px 0 4px; padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); display: flex; flex-direction: column; gap: 4px; }
+.bank-box button, .bank-box input { font: inherit; font-size: 14px; color: var(--ink-text); border-radius: var(--radius-sm); }
+.bank-box button { background: none; border: 0; padding: 10px; cursor: pointer; }
+.bank-box input { background: transparent; border: 1px solid var(--line-strong); padding: 10px; width: 100%; min-width: 0; }
+.bank-box .bank-row { text-align: left; border: 1px solid transparent; }
+.bank-box .bank-row[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.bank-title { margin: 4px 10px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.bank-tools, .bank-edit { display: flex; gap: 6px; }
+.bank-box .bank-tools button, .bank-box .bank-edit button, .bank-new button { color: var(--accent); font-weight: 600; }
+.bank-new { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.bank-new input { grid-column: 1 / -1; }
+.bank-error { margin: 0 10px; color: var(--red); font-size: 13px; }
+.bank-error:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { .drop { transition: none; } }
+#tx-direction-seg { flex-direction: column; align-items: stretch; border-radius: var(--radius-md); }
+.bank-new input[hidden] { display: none; }
+.bank-new .bank-title { grid-column: 1 / -1; }
+
+/* scrolling settles on a whole row at the bottom of the ledger */
+.hm-ledger .tx-list { scroll-snap-type: y mandatory; scroll-padding-bottom: 8px; }
+.hm-ledger .tx-row { scroll-snap-align: end; }
