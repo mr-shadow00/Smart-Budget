@@ -31,7 +31,11 @@
     return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
       .format(new Date(year, month, 1));
   }
+  // The built-in Savings category is stored with an emoji; show our line icon instead.
+  const uiIcon = (i) => (i === '\u{1F3E6}' ? '<svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>' : i);
+  const amountsHidden = () => document.documentElement.classList.contains('hide-amounts');
   function fmtMoney(amount, currency) {
+    if (amountsHidden()) return `${CURRENCY_SYMBOLS[currency] || currency} ****`;
     try {
       const parts = new Intl.NumberFormat(undefined, { style: 'currency', currency }).formatToParts(amount || 0);
       // For code-style currencies (e.g. BDT) put the minus right before the
@@ -130,8 +134,82 @@
   }
 
   /* ============== theme ============== */
+  // "auto" follows the phone's own light/dark setting.
+  const phoneLight = window.matchMedia('(prefers-color-scheme: light)');
   function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+    const mode = theme === 'light' || theme === 'dark' ? theme : 'auto';
+    const shown = mode === 'auto' ? (phoneLight.matches ? 'light' : 'dark') : mode;
+    document.documentElement.setAttribute('data-theme', shown);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', shown === 'light' ? '#efeae0' : '#14181c');
+    const label = { auto: 'Theme: follows phone', dark: 'Theme: dark', light: 'Theme: light' }[mode];
+    $('#theme-toggle').title = label;
+    $('#theme-toggle').setAttribute('aria-label', label + '. Tap to change.');
+    $('#theme-mode').textContent = mode === 'auto' ? 'A' : '';
+    try { localStorage.setItem('sbTheme', mode); } catch (e) { /* optional */ }
+  }
+  phoneLight.addEventListener('change', () => { if (!['light', 'dark'].includes((state.settings || {}).theme)) applyTheme('auto'); });
+
+  /* ============== hide amounts, quick lock, Face ID ============== */
+  const store = {
+    get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* optional */ } }
+  };
+  function applyPrivacy(on) {
+    document.documentElement.classList.toggle('hide-amounts', on);
+    const b = $('#privacy-toggle');
+    b.setAttribute('aria-pressed', on);
+    b.setAttribute('aria-label', on ? 'Show amounts' : 'Hide amounts');
+    store.set('sbHide', on ? '1' : '0');
+  }
+
+  const LOCK_AFTER = 60 * 1000;
+  const awayTooLong = () => { const at = Number(store.get('sbAway')); return !!at && Date.now() - at > LOCK_AFTER; };
+  async function showLock(name) {
+    $$('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
+    $('#login-title').textContent = `Unlock ${name || 'your budget'}`;
+    showScreen('#screen-login');
+    initLoginScreen();
+  }
+  async function onVisibility() {
+    if (document.hidden) {
+      if ($('#screen-app').classList.contains('active')) store.set('sbAway', Date.now());
+      return;
+    }
+    const lock = awayTooLong() && $('#screen-app').classList.contains('active');
+    store.set('sbAway', 0);
+    if (!lock) return;
+    showLock(state.settings.displayName); // cover the numbers first
+    try { await api('/auth/logout', { method: 'POST' }); } catch (e) { /* PIN screen stays up */ }
+  }
+
+  async function unlockWithFace() {
+    try {
+      const options = await api('/auth/passkey/login/options', { method: 'POST' });
+      await api('/auth/passkey/login/verify', { method: 'POST', body: await Passkey.get(options) });
+      await bootApp();
+    } catch (err) {
+      $('#login-error').textContent = err.name === 'NotAllowedError' ? 'Face ID cancelled. Try again or use your PIN.' : err.message;
+    }
+  }
+  const passkeyCount = async () => (await api(`/auth/passkey/status?host=${encodeURIComponent(location.hostname)}`)).count;
+  async function showFaceSettings() {
+    const ok = Passkey.supported();
+    const count = ok ? await passkeyCount().catch(() => 0) : 0;
+    $('#face-add').disabled = !ok;
+    $('#face-remove').hidden = !count;
+    $('#face-note').textContent = !ok ? 'Face ID needs a trusted https:// address.'
+      : count ? 'Face ID unlock is on. Your PIN still works.' : 'Unlock with Face ID instead of typing your PIN.';
+  }
+  async function addFace() {
+    try {
+      const options = await api('/auth/passkey/register/options', { method: 'POST' });
+      await api('/auth/passkey/register/verify', { method: 'POST', body: await Passkey.create(options) });
+      toast('Face ID unlock is ready');
+    } catch (err) {
+      toast(err.name === 'InvalidStateError' ? 'This phone is already set up' : err.name === 'NotAllowedError' ? 'Face ID setup cancelled' : err.message);
+    }
+    showFaceSettings();
   }
 
   /* ============== screens ============== */
@@ -257,12 +335,18 @@
     }
 
     $('#login-submit-btn').onclick = submitLogin;
+    $('#face-unlock').hidden = true;
+    $('#face-unlock').onclick = unlockWithFace;
+    if (Passkey.supported()) passkeyCount().then((n) => { $('#face-unlock').hidden = !n; }).catch(() => {});
     input.onkeydown = (e) => { if (e.key === 'Enter') submitLogin(); };
     input.focus();
   }
 
   /* ============== tabs ============== */
   function setActiveTab(tab) {
+    // Pages slide in from the side you are heading towards.
+    const order = $$('.tab-btn').map((b) => b.dataset.tab);
+    $('#pane-' + tab).style.setProperty('--from', order.indexOf(tab) < order.indexOf(state.activeTab) ? '-18px' : '18px');
     state.activeTab = tab;
     $$('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     $$('.bn-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
@@ -277,7 +361,24 @@
     if (tab === 'categories') renderCategoryList();
     if (tab === 'saving') loadSaving();
     if (tab === 'owed') loadOwed();
-    if (tab === 'settings') populateSettingsForm();
+    if (tab === 'settings') {
+      populateSettingsForm();
+      const banks = $('#settings-bank');
+      banks.dataset.edit = banks.dataset.mode = '';
+      showWalletHint('#pane-settings');
+      showAutoBackup();
+      showFaceSettings();
+    }
+  }
+
+  async function showAutoBackup() {
+    try {
+      const { latest } = await api('/backup/auto');
+      $('#auto-note').textContent = latest
+        ? `Saved on your server every day, keeping the last 14. Latest: ${new Date(latest.savedAt).toLocaleString()}.`
+        : 'Saved on your server every day, keeping the last 14. The first one is on its way.';
+      $('#auto-download').disabled = !latest;
+    } catch (e) { /* note is optional */ }
   }
 
   /* ============== home tab: hero + breakdown + ledger ============== */
@@ -312,6 +413,18 @@
     // back / is repaid. They show in the ledger only; they are not income or
     // expense, so the income and expense totals above are not affected.
     items = items.concat(loanLedgerEvents(loanRes.loans, month));
+    if (state.methodFilter === 'bank' && state.bankFilter) {
+      const banks = state.banks || [];
+      const owner = (id) => (banks.some((b) => b.id === id) ? id : (banks[0] || {}).id);
+      const mine = (method, id) => method === 'bank' && owner(id) === state.bankFilter;
+      items = items.filter((t) => t.kind !== 'change' && owner(t.bankId) === state.bankFilter);
+      // An account's history includes money moved in or out of it.
+      if (!state.typeFilter && !state.search) {
+        items = items.concat(trRes.transfers
+          .filter((t) => mine(t.from, t.fromBank) || mine(t.to, t.toBank))
+          .map((t) => ({ ...t, kind: 'change' })));
+      }
+    }
     items.sort((a, b) =>
       a.date < b.date ? 1 : a.date > b.date ? -1 : (b.createdAt || 0) - (a.createdAt || 0));
     renderTxList(items);
@@ -366,6 +479,15 @@
     return qs ? `?${qs}` : '';
   }
 
+
+  function goalHistory(goal) {
+    const added = goal.contributions || [];
+    if (!added.length) return 'Nothing added yet';
+    const last = Math.max(...added.map((c) => c.createdAt || Date.parse(c.date)));
+    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(last).setHours(0, 0, 0, 0)) / 86400000);
+    const when = days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+    return `Added ${added.length === 1 ? 'once' : `${added.length} times`} · last ${when}`;
+  }
 
   /* ============== home dashboard cards ============== */
   const DONUT_FALLBACK = ['#d98e4a', '#6fae82', '#5b7fa8', '#c0708f', '#b7a14e', '#8b6fb5', '#4fb3b3', '#e0645c'];
@@ -665,7 +787,7 @@
 
     $('#hm-cal-list').innerHTML = items.length ? items.map((t) => {
       const cat = findCategory(t.category, t.type);
-      const icon = cat ? cat.icon : (t.type === 'income' ? '💰' : '🧾');
+      const icon = uiIcon(cat ? cat.icon : (t.type === 'income' ? '💰' : '🧾'));
       const color = cat ? cat.color : (t.type === 'income' ? '#4f7a5c' : '#a24b3f');
       return `<div class="hm-cal-row" title="${escapeHtml(t.category || '')}">
         <div class="hm-cal-rowico" style="background:${hexToRgba(color, 0.2)}">${icon}</div>
@@ -896,7 +1018,7 @@
     entries.forEach((e) => {
       const cat = findCategory(e.name, type);
       const color = cat ? cat.color : fallback;
-      const icon = cat ? cat.icon : '🏷️';
+      const icon = uiIcon(cat ? cat.icon : '🏷️');
       const row = document.createElement('div');
       row.className = 'breakdown-item';
       row.innerHTML = `
@@ -913,6 +1035,7 @@
     const symbol = CURRENCY_SYMBOLS[currency] || '';
     const n = amount || 0;
     let str;
+    if (amountsHidden()) return '****';
     if (n >= 1000000) str = (n / 1000000).toFixed(n % 1000000 === 0 ? 0 : 1) + 'M';
     else if (n >= 1000) str = (n / 1000).toFixed(n % 1000 === 0 ? 0 : 1) + 'k';
     else str = n < 10 && n % 1 !== 0 ? n.toFixed(2) : Math.round(n).toString();
@@ -1032,7 +1155,7 @@
     items.forEach((t) => {
       const cat = findCategory(t.category, t.type);
       const isTransfer = t.source === 'savings';
-      const icon = cat ? cat.icon : (t.type === 'income' ? '💰' : '🧾');
+      const icon = uiIcon(cat ? cat.icon : (t.type === 'income' ? '💰' : '🧾'));
       const color = cat ? cat.color : (t.type === 'income' ? '#4f7a5c' : '#a24b3f');
       const row = document.createElement('div');
       row.className = 'tx-row' + (isTransfer ? ' is-transfer' : '');
@@ -1040,7 +1163,7 @@
         <div class="tx-icon" style="background:${color}22">${icon}</div>
         <div class="tx-main">
           <div class="tx-desc">${escapeHtml(t.description || t.category || 'Untitled')}</div>
-          <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method, t.bankId)}${isTransfer ? '<span class="tx-transfer-tag">↔ Savings transfer</span>' : ''}</div>
+          <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method, t.bankId)}${isTransfer ? '<span class="tx-transfer-tag"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg> Savings transfer</span>' : ''}</div>
         </div>
         <div class="tx-amount ${t.type}">${fmtSigned(t.type === 'income' ? '+' : '−', t.amount, cur)}</div>
       `;
@@ -1051,8 +1174,8 @@
   // Small tag showing where the money sits. Older entries have no method,
   // so they get no tag at all.
   function methodTag(method, bankId) {
-    if (method === 'bank') return '<span class="tx-method-tag bank">🏦 ' + escapeHtml(bankName(bankId)) + '</span>';
-    if (method === 'cash') return '<span class="tx-method-tag cash">💵 Cash</span>';
+    if (method === 'bank') return '<span class="tx-method-tag bank"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg> ' + escapeHtml(bankName(bankId)) + '</span>';
+    if (method === 'cash') return '<span class="tx-method-tag cash"><svg class="ic" aria-hidden="true"><use href="#i-cash"/></svg> Cash</span>';
     return '';
   }
 
@@ -1123,10 +1246,10 @@
           row.setAttribute('role', 'button');
           row.title = 'Open Owed to Me';
           row.innerHTML = `
-            <div class="tx-icon" style="background:#d98e4a22">🤝</div>
+            <div class="tx-icon" style="background:#d98e4a22"><svg class="ic" aria-hidden="true"><use href="#i-loan"/></svg></div>
             <div class="tx-main">
               <div class="tx-desc">${escapeHtml(t.desc)}</div>
-              <div class="tx-cat"><span class="tx-loan-tag">🤝 Loan</span>${methodTag(t.method, t.bankId)}${t.note ? `<span>${escapeHtml(t.note)}</span>` : ''}</div>
+              <div class="tx-cat"><span class="tx-loan-tag"><svg class="ic" aria-hidden="true"><use href="#i-loan"/></svg> Loan</span>${methodTag(t.method, t.bankId)}${t.note ? `<span>${escapeHtml(t.note)}</span>` : ''}</div>
             </div>
             <div class="tx-amount ${t.moneyIn ? 'income' : 'expense'}">${fmtSigned(t.moneyIn ? '+' : '−', t.amount, state.settings.currency)}</div>
             <span class="tx-loan-go" aria-hidden="true">›</span>
@@ -1140,10 +1263,10 @@
           const row = document.createElement('div');
           row.className = 'tx-row is-transfer';
           row.innerHTML = `
-            <div class="tx-icon" style="background:#6b7a8f22">🔄</div>
+            <div class="tx-icon" style="background:#6b7a8f22"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg></div>
             <div class="tx-main">
               <div class="tx-desc">${escapeHtml(t.from === 'bank' ? bankName(t.fromBank) : 'Cash')} → ${escapeHtml(t.to === 'bank' ? bankName(t.toBank) : 'Cash')}</div>
-              <div class="tx-cat"><span class="tx-transfer-tag">↔ Change</span>${t.note ? `<span>${escapeHtml(t.note)}</span>` : ''}</div>
+              <div class="tx-cat"><span class="tx-transfer-tag"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg> Change</span>${t.note ? `<span>${escapeHtml(t.note)}</span>` : ''}</div>
             </div>
             <div class="tx-amount change">${fmtMoney(t.amount, state.settings.currency).replace(/^-/, '')}</div>
             <button class="tx-delete-btn" aria-label="Delete change" title="Delete change">
@@ -1166,7 +1289,7 @@
         }
         const cat = findCategory(t.category, t.type);
         const isTransfer = t.source === 'savings';
-        const icon = cat ? cat.icon : (t.type === 'income' ? '💰' : '🧾');
+        const icon = uiIcon(cat ? cat.icon : (t.type === 'income' ? '💰' : '🧾'));
         const color = cat ? cat.color : (t.type === 'income' ? '#4f7a5c' : '#a24b3f');
         const hasNote = !!(t.note && t.note.trim());
         const row = document.createElement('div');
@@ -1179,7 +1302,7 @@
           <div class="tx-icon" style="background:${color}22">${icon}</div>
           <div class="tx-main">
             <div class="tx-desc">${escapeHtml(t.description || t.category || 'Untitled')}</div>
-            <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method, t.bankId)}${isTransfer ? '<span class="tx-transfer-tag">↔ Savings transfer</span>' : ''}${hasNote ? '<span class="tx-note-dot">🗒️ Note</span>' : ''}</div>
+            <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method, t.bankId)}${isTransfer ? '<span class="tx-transfer-tag"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg> Savings transfer</span>' : ''}${hasNote ? '<span class="tx-note-dot">🗒️ Note</span>' : ''}</div>
           </div>
           <div class="tx-amount ${t.type}">${fmtSigned(t.type === 'income' ? '+' : '−', t.amount, state.settings.currency)}</div>
           <button class="tx-delete-btn" aria-label="Delete entry" title="Delete entry">
@@ -1233,7 +1356,7 @@
         const row = document.createElement('div');
         row.className = 'category-item';
         row.innerHTML = `
-          <div class="cat-swatch" style="background:${c.color}22">${c.icon}</div>
+          <div class="cat-swatch" style="background:${c.color}22">${uiIcon(c.icon)}</div>
           <div class="cat-name">${escapeHtml(c.name)}</div>
           <div class="cat-type-tag">${c.type}</div>
         `;
@@ -1330,6 +1453,7 @@
         </div>
         <div class="goal-name">${escapeHtml(goal.name)}</div>
         <div class="goal-amount-line" title="${escapeHtml(amountLine)}">${escapeHtml(amountLine)}</div>
+        <div class="goal-history">${escapeHtml(goalHistory(goal))}</div>
         ${actionsHtml}
       `;
 
@@ -1755,7 +1879,6 @@
     $('#tx-modal-title').textContent = 'New entry';
     $('#tx-modal-error').textContent = '';
 
-    $$('.bank-pick').forEach((el) => { el.dataset.mode = ''; });
     setTxType('expense');
     setSegMethod('#tx-method-seg', 'cash');
     $$('#tx-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.dir === 'cash-bank'));
@@ -1813,7 +1936,7 @@
       setBanks(sum.banks);
       const cur = state.settings.currency;
       $$(modalSel + ' .wallet-hint').forEach((el) => {
-        el.textContent = `Available: 💵 ${fmtMoney(sum.cashBalance, cur)} · 🏦 ${fmtMoney(sum.bankBalance, cur)}`;
+        el.innerHTML = `Available: <svg class="ic" aria-hidden="true"><use href="#i-cash"/></svg> ${fmtMoney(sum.cashBalance, cur)} · <svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg> ${fmtMoney(sum.bankBalance, cur)}`;
       });
     } catch (e) { /* hint is optional */ }
   }
@@ -1831,31 +1954,44 @@
     $('#hm-bank-list').innerHTML = state.banks.map((b) =>
       `<li><span>${escapeHtml(b.name)}</span><b>${fmtMoney(b.balance, cur)}</b></li>`).join('') || '<li>No banks yet. Add one from Income or Expense.</li>';
     $$('.bank-pick').forEach(renderPicker);
+    renderBankFilter();
   }
 
-  // The unfolding list inside a form. The chosen account is kept in el.dataset.bank.
-  // Only the New entry sheet offers adding and renaming.
+  // Choosing "Bank" above the ledger shows a chip per account.
+  function renderBankFilter() {
+    const banks = state.banks || [];
+    if (!banks.some((b) => b.id === state.bankFilter)) state.bankFilter = '';
+    const el = $('#bank-filter');
+    el.hidden = state.methodFilter !== 'bank' || !banks.length;
+    el.innerHTML = [{ id: '', name: 'All banks' }, ...banks].map((b) =>
+      `<button type="button" data-id="${b.id}" aria-pressed="${b.id === (state.bankFilter || '')}">${escapeHtml(b.name)}</button>`).join('');
+  }
+
+  // Forms get a plain list (chosen id in el.dataset.bank). Settings manages the banks.
   function renderPicker(el) {
     const banks = state.banks || [];
     const cur = state.settings.currency;
-    const manage = el.id === 'tx-bank' || el.id === 'tx-to-bank';
-    const mode = el.dataset.mode || '';
-    const claim = state.bankUnassigned;
+    const manage = el.id === 'settings-bank';
+    const attr = (v) => escapeHtml(v).replace(/"/g, '&quot;');
     if (!banks.some((b) => b.id === el.dataset.bank)) {
       let last = '';
       try { last = localStorage.getItem('lastBank') || ''; } catch (e) { /* optional */ }
       el.dataset.bank = banks.some((b) => b.id === last) ? last : (banks[0] ? banks[0].id : '');
     }
     let html = el.dataset.label ? `<p class="bank-title">${el.dataset.label}</p>` : '';
-    html += banks.map((b, i) => mode === 'edit'
-      ? `<div class="bank-edit"><input value="${escapeHtml(b.name).replace(/"/g, '&quot;')}" data-id="${b.id}" data-i="${i}" maxlength="30" aria-label="Bank name">${banks.length ? `<button type="button" data-remove="${b.id}">Remove</button>` : ''}</div>`
-      : `<button type="button" class="bank-row" data-id="${b.id}" aria-pressed="${b.id === el.dataset.bank}"><span>${escapeHtml(b.name)}</span><b>${fmtMoney(b.balance, cur)}</b></button>`).join('');
-    if (mode === 'add') {
-      html += `<div class="bank-new"><input class="new-name" placeholder="Bank name" maxlength="30" aria-label="Bank name">${claim ? `<p class="bank-title">Your current bank money, ${fmtMoney(state.wallets.bank, cur)}, will go into this bank.</p>` : ''}<input ${claim ? 'hidden' : ''} class="new-opening" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Money in it now (optional)" aria-label="Money in it now"><button type="button" data-act="save">Add bank</button><button type="button" data-act="cancel">Cancel</button></div>`;
-    } else if (mode === 'edit') {
-      html += '<div class="bank-tools"><button type="button" data-act="rename">Save names</button><button type="button" data-act="cancel">Cancel</button></div>';
-    } else if (manage) {
-      html += `<div class="bank-tools"><button type="button" data-act="add">+ Add bank</button>${banks.length ? '<button type="button" data-act="edit">Edit names</button>' : ''}</div>`;
+    html += banks.map((b) => {
+      const name = `<span>${escapeHtml(b.name)}</span><b>${fmtMoney(b.balance, cur)}</b>`;
+      if (!manage) return `<button type="button" class="bank-row" data-id="${b.id}" aria-pressed="${b.id === el.dataset.bank}">${name}</button>`;
+      if (el.dataset.edit === b.id) return `<div class="bank-new"><input class="edit-name" value="${attr(b.name)}" maxlength="30" aria-label="Bank name"><button type="button" data-rename="${b.id}">Save</button><button type="button" data-act="cancel">Cancel</button><button type="button" class="danger" data-remove="${b.id}">Remove bank</button></div>`;
+      return `<div class="bank-item">${name}<button type="button" data-edit="${b.id}" aria-label="Edit ${attr(b.name)}">Edit</button></div>`;
+    }).join('');
+    if (!manage) {
+      if (!banks.length) html += '<p class="bank-title">Add your bank in Settings.</p>';
+    } else if (el.dataset.mode === 'add') {
+      const claim = state.bankUnassigned;
+      html += `<div class="bank-new"><input class="new-name" placeholder="Bank name" maxlength="30" aria-label="Bank name">${claim ? `<p class="bank-title">Your current bank money, ${fmtMoney(state.wallets.bank, cur)}, will go into this bank.</p>` : '<input class="new-opening" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Money in it now (optional)" aria-label="Money in it now">'}<button type="button" data-act="save">Add bank</button><button type="button" data-act="cancel">Cancel</button></div>`;
+    } else {
+      html += '<button type="button" class="btn btn-primary full-width" data-act="add">+ Add bank</button>';
     }
     el.firstElementChild.innerHTML = `<div class="bank-box">${html}<p class="bank-error" role="alert"></p></div>`;
   }
@@ -1864,34 +2000,30 @@
     const el = e.currentTarget;
     const btn = e.target.closest('button');
     if (!btn) return;
-    const { id, act, remove } = btn.dataset;
+    const { id, act, edit, rename, remove } = btn.dataset;
     if (id) {
       el.dataset.bank = id;
       try { localStorage.setItem('lastBank', id); } catch (err) { /* optional */ }
       renderPicker(el);
       return;
     }
-    if (act === 'add' || act === 'edit' || act === 'cancel') {
-      el.dataset.mode = act === 'cancel' ? '' : act;
+    if (edit || act === 'add' || act === 'cancel') {
+      el.dataset.edit = edit || '';
+      el.dataset.mode = act === 'add' ? 'add' : '';
       renderPicker(el);
       return;
     }
     try {
-      let added = '';
       if (remove) {
         await api(`/banks/${remove}`, { method: 'DELETE' });
+      } else if (rename) {
+        await api(`/banks/${rename}`, { method: 'PUT', body: { name: el.querySelector('.edit-name').value } });
       } else if (act === 'save') {
-        const res = await api('/banks', { method: 'POST', body: { name: el.querySelector('.new-name').value, opening: Number(el.querySelector('.new-opening').value) || 0 } });
-        added = res.bank.id;
-      } else if (act === 'rename') {
-        for (const input of el.querySelectorAll('.bank-edit input')) {
-          if (input.value.trim() !== bankName(input.dataset.id)) await api(`/banks/${input.dataset.id}`, { method: 'PUT', body: { name: input.value } });
-        }
+        const opening = el.querySelector('.new-opening');
+        await api('/banks', { method: 'POST', body: { name: el.querySelector('.new-name').value, opening: opening ? Number(opening.value) || 0 : 0 } });
       }
-      if (added) el.dataset.bank = added;
-      el.dataset.mode = '';
-      await showWalletHint('#tx-modal-backdrop');
-      loadHome();
+      el.dataset.edit = el.dataset.mode = '';
+      await showWalletHint('#pane-settings');
     } catch (err) {
       el.querySelector('.bank-error').textContent = err.message || 'Could not save the bank.';
     }
@@ -2146,10 +2278,31 @@
     });
 
     $('#theme-toggle').addEventListener('click', () => {
-      const next = state.settings.theme === 'light' ? 'dark' : 'light';
+      const order = ['auto', 'dark', 'light'];
+      const next = order[(order.indexOf(state.settings.theme) + 1) % 3];
       state.settings.theme = next;
       applyTheme(next);
+      toast({ auto: 'Theme follows your phone', dark: 'Dark theme', light: 'Light theme' }[next]);
       api('/settings', { method: 'PUT', body: { theme: next } }).catch(() => {});
+    });
+
+    $('#privacy-toggle').addEventListener('click', () => {
+      applyPrivacy(!amountsHidden());
+      setActiveTab(state.activeTab); // redraw with real amounts or ****
+    });
+    document.addEventListener('visibilitychange', onVisibility);
+    $('#face-add').addEventListener('click', addFace);
+    $('#face-remove').addEventListener('click', async () => {
+      await api('/auth/passkey', { method: 'DELETE' });
+      toast('Face ID unlock turned off');
+      showFaceSettings();
+    });
+    $('#bank-filter').addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      state.bankFilter = btn.dataset.id;
+      renderBankFilter();
+      loadHome();
     });
 
     $('#month-prev').addEventListener('click', () => changeMonth(-1));
@@ -2208,6 +2361,8 @@
       $$('#method-filter .seg-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       state.methodFilter = btn.dataset.method;
+      state.bankFilter = '';
+      renderBankFilter();
       loadHome();
     });
 
@@ -2327,6 +2482,7 @@
     $('#pin-save-btn').addEventListener('click', savePinChange);
 
     $('#export-btn').addEventListener('click', exportBackup);
+    $('#auto-download').addEventListener('click', () => { window.location.href = '/api/backup/auto/latest'; });
     $('#export-csv-btn').addEventListener('click', exportBackupCsv);
     $('#import-btn').addEventListener('click', () => $('#import-file').click());
     $('#import-file').addEventListener('change', (e) => {
@@ -2349,6 +2505,8 @@
     state.categories = catRes.categories;
 
     applyTheme(state.settings.theme);
+    applyPrivacy(store.get('sbHide') === '1');
+    store.set('sbAway', 0);
     $('#app-display-name').textContent = state.settings.displayName;
 
     showScreen('#screen-app');
@@ -2365,6 +2523,8 @@
     wireEvents();
     registerServiceWorker();
     try {
+      // Reopened after being closed for a while: ask again.
+      if (awayTooLong()) await api('/auth/logout', { method: 'POST' });
       const status = await api('/auth/status');
       if (!status.initialized) {
         showScreen('#screen-setup');

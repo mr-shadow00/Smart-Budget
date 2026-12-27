@@ -7,11 +7,14 @@
 <meta name="theme-color" content="#14181c" />
 <link rel="manifest" href="/manifest.json" />
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
-<link rel="apple-touch-icon" href="/icons/icon-192.png" />
+<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-title" content="Smart Budget" />
+<script>try{var t=localStorage.getItem("sbTheme");if(t==="light"||(t!=="dark"&&matchMedia("(prefers-color-scheme: light)").matches))document.documentElement.setAttribute("data-theme","light");if(localStorage.getItem("sbHide")==="1")document.documentElement.classList.add("hide-amounts")}catch(e){}</script>
 <link rel="stylesheet" href="/fonts.css" />
 <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-cash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 12h.01M18 12h.01"/></symbol><symbol id="i-bank" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 12 4l9 5.5ZM5 10v7M9.5 10v7M14.5 10v7M19 10v7M3 20h18"/></symbol><symbol id="i-loan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 5.2a3.2 3.2 0 0 1 0 5.8M17.5 13.8c2.1.7 3.5 2.6 3.5 5.2"/></symbol><symbol id="i-swap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></symbol></svg>
 
 <!-- ===================== AUTH SCREENS ===================== -->
 <div id="screen-loading" class="screen screen-center active">
@@ -37,6 +40,7 @@
     <input type="password" id="login-pin-input" class="pin-text-input" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••" autofocus />
     <div id="login-error" class="auth-error"></div>
     <button class="btn btn-primary full-width" id="login-submit-btn">Unlock</button>
+    <button type="button" class="btn btn-secondary full-width" id="face-unlock" hidden>Unlock with Face ID</button>
   </div>
 </div>
 
@@ -60,7 +64,10 @@
         <button class="tab-btn" data-tab="settings">Settings</button>
       </nav>
       <button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">
-        <svg id="theme-icon" width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.8"/></svg>
+        <svg id="theme-icon" width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.8"/></svg><span id="theme-mode" class="theme-mode"></span>
+      </button>
+      <button id="privacy-toggle" class="icon-btn" aria-pressed="false" aria-label="Hide amounts">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M4 4l16 16"/></svg>
       </button>
     </header>
 
@@ -99,8 +106,8 @@
               <button type="button" class="hm-btn" id="hm-add-change">⇄ Change</button>
             </div>
             <div class="hm-wallets">
-              <div class="hm-wallet"><span class="hm-wallet-label">💵 Cash</span><span class="hm-wallet-val" id="hero-cash">$0.00</span></div>
-              <button type="button" class="hm-wallet" id="hm-bank-toggle" aria-expanded="false" aria-controls="hm-bank-drop"><span class="hm-wallet-label">🏦 Bank <i class="chev"></i></span><span class="hm-wallet-val" id="hero-bank">$0.00</span></button>
+              <div class="hm-wallet"><span class="hm-wallet-label"><svg class="ic" aria-hidden="true"><use href="#i-cash"/></svg> Cash</span><span class="hm-wallet-val" id="hero-cash">$0.00</span></div>
+              <button type="button" class="hm-wallet" id="hm-bank-toggle" aria-expanded="false" aria-controls="hm-bank-drop"><span class="hm-wallet-label"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg> Bank <i class="chev"></i></span><span class="hm-wallet-val" id="hero-bank">$0.00</span></button>
               <div class="hm-wallet"><span class="hm-wallet-label">All-time</span><span class="hm-wallet-val" id="hero-alltime">$0.00</span></div>
             </div>
             <div class="drop" id="hm-bank-drop"><div><ul class="bank-list" id="hm-bank-list"></ul></div></div>
@@ -222,6 +229,7 @@
                 </div>
               </div>
             </div>
+            <div id="bank-filter" class="bank-chips" hidden></div>
             <input type="search" id="search-input" class="search-input hm-search" placeholder="Search…" />
             <div id="tx-list" class="tx-list"></div>
             <div id="tx-empty" class="empty-state">
@@ -374,7 +382,7 @@
 
         <div id="owed-list" class="owed-list"></div>
         <div id="owed-empty" class="empty-state">
-          <div class="empty-emoji">🤝</div>
+          <div class="empty-emoji"><svg class="ic" aria-hidden="true"><use href="#i-loan"/></svg></div>
           <p>No loans right now.<br>Record money you lent or borrowed to keep track of it.</p>
         </div>
         <button class="btn btn-secondary full-width" id="add-loan-btn">+ New loan</button>
@@ -399,14 +407,26 @@
         <div class="divider"></div>
 
         <div class="settings-group">
+          <div class="field-label">Bank accounts</div>
+          <div class="bank-pick" id="settings-bank"><div></div></div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="settings-group">
           <div class="field-label">Security</div>
           <button class="btn btn-secondary full-width" id="change-pin-btn">Change PIN</button>
+          <p class="muted-note" id="face-note"></p>
+          <button type="button" class="btn btn-secondary full-width" id="face-add">Set up Face ID on this device</button>
+          <button type="button" class="btn btn-secondary full-width" id="face-remove" hidden>Turn off Face ID</button>
         </div>
 
         <div class="divider"></div>
 
         <div class="settings-group">
           <div class="field-label">Backup</div>
+          <p class="muted-note" id="auto-note"></p>
+          <button class="btn btn-secondary full-width" id="auto-download" disabled>Download latest automatic backup</button>
           <p class="muted-note">The JSON backup can restore everything back into this app. The CSV is for opening your transactions in Excel or Sheets — it can't be restored from.</p>
           <button class="btn btn-secondary full-width" id="export-btn">Download backup (.json)</button>
           <button class="btn btn-secondary full-width" id="export-csv-btn">Download transactions (.csv)</button>
@@ -494,9 +514,9 @@
     </div>
 
     <div class="seg hidden" id="tx-direction-seg">
-      <button class="seg-btn active" data-dir="cash-bank">💵 Cash → 🏦 Bank</button>
-      <button class="seg-btn" data-dir="bank-cash">🏦 Bank → 💵 Cash</button>
-      <button class="seg-btn" data-dir="bank-bank">🏦 Bank → 🏦 Bank</button>
+      <button class="seg-btn active" data-dir="cash-bank"><svg class="ic" aria-hidden="true"><use href="#i-cash"/></svg> Cash → <svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg> Bank</button>
+      <button class="seg-btn" data-dir="bank-cash"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg> Bank → <svg class="ic" aria-hidden="true"><use href="#i-cash"/></svg> Cash</button>
+      <button class="seg-btn" data-dir="bank-bank"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg> Bank → <svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg> Bank</button>
     </div>
     <div class="drop bank-pick" id="tx-from-bank" data-label="From bank"><div></div></div><div class="drop bank-pick" id="tx-to-bank" data-label="To bank"><div></div></div>
     <div class="wallet-hint" id="tx-change-hint"></div>
@@ -615,8 +635,8 @@
 
     <label class="field-label" id="goal-deposit-method-label">Take it from</label>
     <div class="seg" id="goal-deposit-method-seg">
-      <button class="seg-btn active" data-method="cash">💵 Cash</button>
-      <button class="seg-btn" data-method="bank">🏦 Bank</button>
+      <button class="seg-btn active" data-method="cash"><svg class="ic" aria-hidden="true"><use href="#i-cash"/></svg> Cash</button>
+      <button class="seg-btn" data-method="bank"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg> Bank</button>
     </div>
     <div class="drop bank-pick" id="goal-deposit-bank" data-label=""><div></div></div>
     <div class="wallet-hint"></div>
@@ -651,8 +671,8 @@
 
     <label class="field-label" id="loan-method-label">Take it from</label>
     <div class="seg" id="loan-method-seg">
-      <button class="seg-btn active" data-method="cash">💵 Cash</button>
-      <button class="seg-btn" data-method="bank">🏦 Bank</button>
+      <button class="seg-btn active" data-method="cash"><svg class="ic" aria-hidden="true"><use href="#i-cash"/></svg> Cash</button>
+      <button class="seg-btn" data-method="bank"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg> Bank</button>
     </div>
     <div class="drop bank-pick" id="loan-bank" data-label=""><div></div></div>
     <div class="wallet-hint"></div>
@@ -690,8 +710,8 @@
     </div>
     <label class="field-label" id="settle-method-label">Money goes into</label>
     <div class="seg" id="settle-method-seg">
-      <button class="seg-btn active" data-method="cash">💵 Cash</button>
-      <button class="seg-btn" data-method="bank">🏦 Bank</button>
+      <button class="seg-btn active" data-method="cash"><svg class="ic" aria-hidden="true"><use href="#i-cash"/></svg> Cash</button>
+      <button class="seg-btn" data-method="bank"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg> Bank</button>
     </div>
     <div class="drop bank-pick" id="settle-bank" data-label=""><div></div></div>
     <div class="wallet-hint"></div>
@@ -726,6 +746,7 @@
 <!-- Toast -->
 <div id="toast" class="toast"></div>
 
+<script src="/js/passkey.js"></script>
 <script src="/js/app.js"></script>
 <script src="/js/smooth.js"></script>
 </body>

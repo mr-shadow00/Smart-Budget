@@ -24,7 +24,7 @@ router.put('/', async (req, res) => {
     patch.currency = currency;
   }
   if (theme !== undefined) {
-    if (theme !== 'dark' && theme !== 'light') {
+    if (!['dark', 'light', 'auto'].includes(theme)) {
       return res.status(400).json({ error: 'invalid_theme' });
     }
     patch.theme = theme;

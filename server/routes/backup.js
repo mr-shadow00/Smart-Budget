@@ -3,21 +3,24 @@ const express = require('express');
 const { load, save, withLock } = require('../db');
 const { banksOf } = require('../wallets');
 
+const { snapshot, latest, run } = require('../autobackup');
 const router = express.Router();
 
 // GET /api/backup/export - downloads everything except the PIN hash
+router.get('/auto', (req, res) => {
+  run(); // so what Settings shows is up to date
+  res.json({ latest: latest() });
+});
+
+router.get('/auto/latest', (req, res) => {
+  const found = latest();
+  if (!found) return res.status(404).json({ error: 'not_found' });
+  res.download(found.file, found.name);
+});
+
 router.get('/export', (req, res) => {
   const db = load();
-  const exportData = {
-    exportedAt: new Date().toISOString(),
-    settings: db.settings,
-    categories: db.categories,
-    transactions: db.transactions,
-    savings: db.savings || [],
-    loans: db.loans || [],
-    transfers: db.transfers || [],
-    banks: db.banks || []
-  };
+  const exportData = snapshot(db);
   res.setHeader('Content-Type', 'application/json');
   res.setHeader(
     'Content-Disposition',

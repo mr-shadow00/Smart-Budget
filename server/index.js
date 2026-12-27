@@ -25,6 +25,13 @@ if (!db.sessionSecret) {
   save(db);
 }
 
+// Once, after this update: the theme starts following the phone.
+if (db.settings && !db.settings.themeAutoAdded) {
+  db.settings.theme = 'auto';
+  db.settings.themeAutoAdded = true;
+  save(db);
+}
+
 const app = express();
 app.set('trust proxy', 1); // play nicely behind a reverse proxy on the NAS
 
@@ -45,6 +52,7 @@ app.use(
 );
 
 // ---- API routes ----
+app.use('/api/auth/passkey', require('./routes/passkey'));
 app.use('/api/auth', authRoutes);
 app.use('/api/transactions', requireInitialized, requireAuth, transactionRoutes);
 app.use('/api/categories', requireInitialized, requireAuth, categoryRoutes);
@@ -75,6 +83,8 @@ app.use((err, req, res, next) => {
   console.error(err);
   res.status(500).json({ error: 'server_error', message: 'Something went wrong.' });
 });
+
+require('./autobackup').start();
 
 app.listen(PORT, () => {
   console.log(`Smart Budget listening on port ${PORT}`);

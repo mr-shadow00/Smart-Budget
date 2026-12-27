@@ -2352,3 +2352,43 @@ button.hm-wallet[aria-expanded="true"] { border-color: var(--accent); }
 /* scrolling settles on a whole row at the bottom of the ledger */
 .hm-ledger .tx-list { scroll-snap-type: y mandatory; scroll-padding-bottom: 8px; }
 .hm-ledger .tx-row { scroll-snap-align: end; }
+/* 16px stops phones zooming when a bank box is tapped */
+.bank-box input { font-size: 16px; }
+
+/* bank accounts in Settings */
+#settings-bank .bank-box { border: 0; padding: 0; gap: 8px; margin: 4px 0 0; }
+.bank-item { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; background: var(--hm-soft); border-radius: 14px; }
+.bank-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bank-item b { font-family: var(--font-mono); white-space: nowrap; }
+.bank-box .bank-item button { color: var(--accent); font-weight: 600; }
+#settings-bank .btn.full-width { margin: 4px 0 0; background: var(--accent); color: #20130a; padding: 13px; }
+.bank-box .bank-new button.danger { grid-column: 1 / -1; color: var(--red); }
+
+/* motion: pages slide, Home cards rise in turn, buttons give a little */
+main { overflow-x: clip; }
+.tab-pane.active { animation: paneIn .28s cubic-bezier(.22, 1, .36, 1) backwards; }
+#pane-home.active { animation: none; }
+@keyframes paneIn { from { opacity: 0; transform: translateX(var(--from, 0)); } }
+#pane-home.active .hm-grid > * { animation: cardIn .45s cubic-bezier(.22, 1, .36, 1) backwards; }
+#pane-home.active .hm-grid > :nth-child(2) { animation-delay: .05s; }
+#pane-home.active .hm-grid > :nth-child(3) { animation-delay: .1s; }
+#pane-home.active .hm-grid > :nth-child(n+4) { animation-delay: .15s; }
+@keyframes cardIn { from { opacity: 0; transform: translateY(14px); } }
+button:active:not(:disabled) { scale: .97; }
+@media (prefers-reduced-motion: reduce) { .tab-pane.active, #pane-home.active .hm-grid > * { animation: none; } button:active { scale: none; } }
+
+/* theme, hide amounts, bank chips, goal history */
+#theme-toggle { position: relative; }
+.theme-mode { position: absolute; right: 3px; bottom: 1px; font-size: 9px; font-weight: 700; }
+#privacy-toggle .eye-slash { display: none; }
+#privacy-toggle[aria-pressed="true"] { color: var(--accent); }
+#privacy-toggle[aria-pressed="true"] .eye-slash { display: block; }
+.bank-chips { display: flex; gap: 6px; overflow-x: auto; flex-shrink: 0; margin-bottom: 8px; scrollbar-width: none; }
+.bank-chips[hidden], #face-unlock[hidden], #face-remove[hidden] { display: none; }
+.bank-chips button { font: inherit; font-size: 13px; white-space: nowrap; padding: 7px 12px; border-radius: 99px; border: 1px solid var(--line-strong); background: none; color: var(--ink-text); cursor: pointer; }
+.bank-chips button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.goal-history { font-size: 12px; color: var(--muted); margin: 2px 0 6px; }
+#face-unlock { margin-top: 10px; }
+#face-add, #face-remove { margin-top: 8px; }
+.ic { width: 1.1em; height: 1.1em; vertical-align: -0.18em; }
+.tx-icon .ic, .empty-emoji .ic { width: 20px; height: 20px; }
