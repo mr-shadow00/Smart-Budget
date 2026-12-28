@@ -3,7 +3,7 @@
 // ATM). It is NOT income or expense, so it never touches period totals or
 // the all-time balance - it only shifts money between the two wallets.
 const express = require('express');
-const { load, save, withLock, genId } = require('../db');
+const { load, withLock, genId } = require('../db');
 const { computeWallets, commit } = require('../wallets');
 
 const router = express.Router();

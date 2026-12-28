@@ -3,19 +3,46 @@ const express = require('express');
 const { load, save, withLock } = require('../db');
 const { banksOf } = require('../wallets');
 
-const { snapshot, latest, run } = require('../autobackup');
+const path = require('path');
+const auto = require('../autobackup');
+const { snapshot } = auto;
 const router = express.Router();
 
 // GET /api/backup/export - downloads everything except the PIN hash
+const status = () => ({ intervalDays: auto.daysSetting(load()), keep: auto.KEEP, backups: auto.list() });
+
 router.get('/auto', (req, res) => {
-  run(); // so what Settings shows is up to date
-  res.json({ latest: latest() });
+  auto.run();
+  res.json(status());
 });
 
-router.get('/auto/latest', (req, res) => {
-  const found = latest();
-  if (!found) return res.status(404).json({ error: 'not_found' });
-  res.download(found.file, found.name);
+router.put('/auto', async (req, res) => {
+  const days = Number((req.body || {}).intervalDays);
+  if (!Number.isInteger(days) || days < 0 || days > 90) {
+    return res.status(400).json({ error: 'invalid_days', message: 'Choose a whole number from 0 to 90.' });
+  }
+  await withLock((data) => {
+    data.settings.backupDays = days;
+    save(data);
+  });
+  auto.run();
+  res.json(status());
+});
+
+router.post('/auto/run', (req, res) => {
+  try {
+    auto.create();
+    res.json(status());
+  } catch (e) {
+    console.error('[backup]', e.message);
+    res.status(500).json({ error: 'backup_failed', message: 'Could not save the backup.' });
+  }
+});
+
+router.get('/auto/file/:name', (req, res) => {
+  // Only names that are really in the backup list can be downloaded.
+  if (!auto.list().some((b) => b.name === req.params.name)) return res.status(404).json({ error: 'not_found' });
+  res.download(path.join(auto.DIR, req.params.name), req.params.name);
 });
 
 router.get('/export', (req, res) => {

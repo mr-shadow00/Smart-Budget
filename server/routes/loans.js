@@ -9,6 +9,7 @@
 //                the wallet you pick.
 // A wallet can never go below zero, so anything that would do that is refused.
 const express = require('express');
+const localDay = require('../localday');
 const { load, withLock, genId } = require('../db');
 const { computeWallets, commit } = require('../wallets');
 
@@ -106,7 +107,7 @@ router.post('/:id/paid', async (req, res) => {
     if (!loan) return;
     const before = computeWallets(data);
     loan.paidBack = true;
-    loan.paidBackDate = new Date().toISOString().slice(0, 10);
+    loan.paidBackDate = localDay(req);
     loan.settleMethod = cleanMethod((req.body || {}).method) || loan.method || 'bank';
     loan.settleBankId = String((req.body || {}).bankId || loan.bankId || '');
     updated = loan;

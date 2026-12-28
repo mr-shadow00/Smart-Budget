@@ -1,5 +1,6 @@
 // server/routes/savings.js
 const express = require('express');
+const localDay = require('../localday');
 const { load, save, withLock, genId } = require('../db');
 const { computeWallets, commit } = require('../wallets');
 
@@ -132,7 +133,7 @@ router.post('/:id/deposit', async (req, res) => {
       id: genId('dep'),
       amount: rounded,
       note: (note || '').toString().slice(0, 200),
-      date: new Date().toISOString().slice(0, 10),
+      date: localDay(req),
       createdAt: Date.now()
     });
     updated = goal;
@@ -145,7 +146,7 @@ router.post('/:id/deposit', async (req, res) => {
       amount: rounded,
       description: `Added to "${goal.name}"`,
       category: cat.name,
-      date: new Date().toISOString().slice(0, 10),
+      date: localDay(req),
       note: (note || '').toString().slice(0, 200),
       method,
       bankId: String(req.body.bankId || ''),
@@ -198,7 +199,7 @@ router.post('/:id/withdraw', async (req, res) => {
       amount: rounded,
       description: `Withdrawn from "${goal.name}"`,
       category: cat.name,
-      date: new Date().toISOString().slice(0, 10),
+      date: localDay(req),
       note: (note || '').toString().slice(0, 200),
       method,
       bankId: String(req.body.bankId || ''),

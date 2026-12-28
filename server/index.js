@@ -33,6 +33,7 @@ if (db.settings && !db.settings.themeAutoAdded) {
 }
 
 const app = express();
+app.use(require('compression')()); // pages load with far less data
 app.set('trust proxy', 1); // play nicely behind a reverse proxy on the NAS
 
 app.use(express.json({ limit: '2mb' }));

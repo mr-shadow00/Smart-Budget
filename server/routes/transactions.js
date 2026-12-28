@@ -1,6 +1,6 @@
 // server/routes/transactions.js
 const express = require('express');
-const { load, save, withLock, genId } = require('../db');
+const { load, withLock, genId } = require('../db');
 const { computeWallets, commit, banksOf, hasBankEntries } = require('../wallets');
 
 const router = express.Router();

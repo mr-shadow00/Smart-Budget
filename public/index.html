@@ -64,7 +64,7 @@
         <button class="tab-btn" data-tab="settings">Settings</button>
       </nav>
       <button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">
-        <svg id="theme-icon" width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.8"/></svg><span id="theme-mode" class="theme-mode"></span>
+        <svg class="t-auto" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg><svg class="t-light" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg><svg class="t-dark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.8 8.8 0 1 1 9.8 3.5a7 7 0 0 0 10.7 10.7Z"/></svg>
       </button>
       <button id="privacy-toggle" class="icon-btn" aria-pressed="false" aria-label="Hide amounts">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M4 4l16 16"/></svg>
@@ -395,14 +395,12 @@
         <div class="settings-group">
           <label class="field-label" for="setting-display-name">Budget name</label>
           <input type="text" id="setting-display-name" class="text-input" maxlength="40" />
-        </div>
 
-        <div class="settings-group">
           <label class="field-label" for="setting-currency">Currency</label>
           <select id="setting-currency" class="text-input"></select>
-        </div>
 
-        <button class="btn btn-primary full-width" id="save-settings-btn">Save settings</button>
+          <button class="btn btn-primary full-width" id="save-settings-btn">Save settings</button>
+        </div>
 
         <div class="divider"></div>
 
@@ -425,8 +423,13 @@
 
         <div class="settings-group">
           <div class="field-label">Backup</div>
+          <p class="muted-note">Your server saves a copy on a schedule and keeps the newest 3.</p>
+          <label class="field-label" for="auto-days">Back up every (days), 0 to turn off</label>
+          <input type="number" id="auto-days" class="auto-days" min="0" max="90" step="1" inputmode="numeric">
+          <button type="button" class="btn btn-secondary full-width" id="auto-save">Save schedule</button>
+          <button type="button" class="btn btn-secondary full-width" id="auto-now">Back up now</button>
           <p class="muted-note" id="auto-note"></p>
-          <button class="btn btn-secondary full-width" id="auto-download" disabled>Download latest automatic backup</button>
+          <ul class="auto-list" id="auto-list"></ul>
           <p class="muted-note">The JSON backup can restore everything back into this app. The CSV is for opening your transactions in Excel or Sheets — it can't be restored from.</p>
           <button class="btn btn-secondary full-width" id="export-btn">Download backup (.json)</button>
           <button class="btn btn-secondary full-width" id="export-csv-btn">Download transactions (.csv)</button>
@@ -543,7 +546,7 @@
     </div>
 
     <label class="field-label">Date</label>
-    <input type="date" id="tx-date" class="text-input" />
+    <input type="hidden" id="tx-date" data-wheel />
 
     <label class="field-label">Note <span class="optional-tag">optional</span></label>
     <textarea id="tx-note" class="text-input" rows="2" maxlength="1000" placeholder="Anything else worth remembering"></textarea>
@@ -551,7 +554,7 @@
     <div id="tx-modal-error" class="auth-error"></div>
 
     <div class="modal-actions">
-      <button class="btn btn-primary full-width" id="tx-save-btn">Save entry</button>
+      <button class="btn btn-primary full-width" id="tx-save-btn" data-slide>Save entry</button>
     </div>
   </div>
 </div>
@@ -690,7 +693,7 @@
     <input type="text" id="loan-description" class="text-input" maxlength="300" placeholder="e.g. For his shop rent" />
 
     <label class="field-label">Date</label>
-    <input type="date" id="loan-date" class="text-input" />
+    <input type="hidden" id="loan-date" data-wheel />
 
     <div id="loan-modal-error" class="auth-error"></div>
 
@@ -746,7 +749,9 @@
 <!-- Toast -->
 <div id="toast" class="toast"></div>
 
+<script src="/js/wheel-date.js"></script>
 <script src="/js/passkey.js"></script>
+<script src="/js/slide.js"></script>
 <script src="/js/app.js"></script>
 <script src="/js/smooth.js"></script>
 </body>

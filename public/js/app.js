@@ -93,7 +93,7 @@
     const res = await fetch('/api' + path, {
       method,
       credentials: 'same-origin',
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: { 'X-Local-Date': todayStr(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined
     });
     let data = null;
@@ -145,7 +145,7 @@
     const label = { auto: 'Theme: follows phone', dark: 'Theme: dark', light: 'Theme: light' }[mode];
     $('#theme-toggle').title = label;
     $('#theme-toggle').setAttribute('aria-label', label + '. Tap to change.');
-    $('#theme-mode').textContent = mode === 'auto' ? 'A' : '';
+    $('#theme-toggle').dataset.mode = mode;
     try { localStorage.setItem('sbTheme', mode); } catch (e) { /* optional */ }
   }
   phoneLight.addEventListener('change', () => { if (!['light', 'dark'].includes((state.settings || {}).theme)) applyTheme('auto'); });
@@ -161,6 +161,61 @@
     b.setAttribute('aria-pressed', on);
     b.setAttribute('aria-label', on ? 'Show amounts' : 'Hide amounts');
     store.set('sbHide', on ? '1' : '0');
+  }
+
+  const AMOUNTS = '.hm-balance, .hm-sub, .hm-wallet-val, .hm-tile-val, .hm-pill, .hm-bank-list b, .bank-box b, .tx-amount, #hm-donut-val, .hm-leg-amt, .hm-cal-stat, .hm-cal-list, .owed-amount, .owed-summary-value, .goal-amount-line';
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  // Resolves once the screen has stopped redrawing.
+  const settled = () => new Promise((done) => {
+    let timer;
+    const finish = () => { watcher.disconnect(); clearTimeout(limit); done(); };
+    const bump = () => { clearTimeout(timer); timer = setTimeout(finish, 120); };
+    const watcher = new MutationObserver(bump);
+    watcher.observe($('#screen-app'), { childList: true, subtree: true, characterData: true });
+    const limit = setTimeout(finish, 1500);
+    bump();
+  });
+  // Digits and stars spin, then lock into place from left to right.
+  function scramble() {
+    const parts = [];
+    $$('#screen-app :is(' + AMOUNTS + ')').forEach((el) => {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const node = walk.currentNode;
+        if (/[0-9*]/.test(node.nodeValue) && !parts.some((p) => p.node === node)) parts.push({ node, text: node.nodeValue });
+      }
+    });
+    const start = performance.now();
+    const spin = '0123456789*';
+    const frame = (now) => {
+      const t = Math.min(1, (now - start) / 550);
+      parts.forEach(({ node, text }) => {
+        node.nodeValue = [...text].map((ch, i) => (!/[0-9*]/.test(ch) || t >= (i + 1) / text.length ? ch : spin[Math.floor(Math.random() * spin.length)])).join('');
+      });
+      if (t < 1) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+  let swapping = false;
+  async function togglePrivacy() {
+    if (swapping) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      applyPrivacy(!amountsHidden());
+      setActiveTab(state.activeTab);
+      return;
+    }
+    swapping = true;
+    const root = document.documentElement;
+    root.classList.add('amounts-out');
+    await wait(170);
+    applyPrivacy(!amountsHidden());
+    const redrawn = settled();
+    setActiveTab(state.activeTab);
+    await redrawn;
+    scramble();
+    root.classList.remove('amounts-out');
+    await wait(600);
+    swapping = false;
   }
 
   const LOCK_AFTER = 60 * 1000;
@@ -371,15 +426,19 @@
     }
   }
 
-  async function showAutoBackup() {
-    try {
-      const { latest } = await api('/backup/auto');
-      $('#auto-note').textContent = latest
-        ? `Saved on your server every day, keeping the last 14. Latest: ${new Date(latest.savedAt).toLocaleString()}.`
-        : 'Saved on your server every day, keeping the last 14. The first one is on its way.';
-      $('#auto-download').disabled = !latest;
-    } catch (e) { /* note is optional */ }
+  function renderAutoBackup({ intervalDays, backups }) {
+    $('#auto-days').value = intervalDays;
+    $('#auto-note').textContent = intervalDays ? `Backing up every ${intervalDays} day${intervalDays === 1 ? '' : 's'}.` : 'Automatic backup is off.';
+    $('#auto-list').innerHTML = backups.map((b) =>
+      `<li><span>${escapeHtml(new Date(b.savedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}<small>${Math.max(1, Math.round(b.size / 1024))} KB</small></span><a href="/api/backup/auto/file/${encodeURIComponent(b.name)}" download>Download</a></li>`).join('') || '<li>No backups yet.</li>';
   }
+  async function autoBackup(path, options, done) {
+    try {
+      renderAutoBackup(await api('/backup/auto' + path, options));
+      if (done) toast(done);
+    } catch (e) { toast(e.message || 'Could not reach the server'); }
+  }
+  const showAutoBackup = () => autoBackup('');
 
   /* ============== home tab: hero + breakdown + ledger ============== */
   function findCategory(name, type) {
@@ -1259,7 +1318,6 @@
           return;
         }
         if (t.kind === 'change') {
-          const toCash = t.to === 'cash';
           const row = document.createElement('div');
           row.className = 'tx-row is-transfer';
           row.innerHTML = `
@@ -2286,10 +2344,7 @@
       api('/settings', { method: 'PUT', body: { theme: next } }).catch(() => {});
     });
 
-    $('#privacy-toggle').addEventListener('click', () => {
-      applyPrivacy(!amountsHidden());
-      setActiveTab(state.activeTab); // redraw with real amounts or ****
-    });
+    $('#privacy-toggle').addEventListener('click', togglePrivacy);
     document.addEventListener('visibilitychange', onVisibility);
     $('#face-add').addEventListener('click', addFace);
     $('#face-remove').addEventListener('click', async () => {
@@ -2482,7 +2537,8 @@
     $('#pin-save-btn').addEventListener('click', savePinChange);
 
     $('#export-btn').addEventListener('click', exportBackup);
-    $('#auto-download').addEventListener('click', () => { window.location.href = '/api/backup/auto/latest'; });
+    $('#auto-save').addEventListener('click', () => autoBackup('', { method: 'PUT', body: { intervalDays: Number($('#auto-days').value || 0) } }, 'Backup schedule saved'));
+    $('#auto-now').addEventListener('click', () => autoBackup('/run', { method: 'POST' }, 'Backup saved on the server'));
     $('#export-csv-btn').addEventListener('click', exportBackupCsv);
     $('#import-btn').addEventListener('click', () => $('#import-file').click());
     $('#import-file').addEventListener('change', (e) => {
