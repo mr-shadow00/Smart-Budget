@@ -45,14 +45,21 @@ function sanitizeGoal(body) {
   if (!name || typeof name !== 'string' || !name.trim()) {
     return { error: 'name is required' };
   }
-  if (!isValidAmount(targetAmount)) {
+  const dps = (body || {}).type === 'dps';
+  const monthly = dps ? Math.round(Number(body.monthly) * 100) / 100 : 0;
+  const months = dps ? Number(body.months) : 0;
+  if (dps && (!isValidAmount(monthly) || !Number.isInteger(months) || months < 1 || months > 360)) {
+    return { error: 'DPS needs a monthly amount and 1 to 360 months' };
+  }
+  if (!dps && !isValidAmount(targetAmount)) {
     return { error: 'targetAmount must be a positive number' };
   }
   return {
     value: {
       name: name.trim().slice(0, 50),
       purpose: (purpose || '').toString().trim().slice(0, 300),
-      targetAmount: Math.round(targetAmount * 100) / 100,
+      targetAmount: Math.round((dps ? monthly * months : targetAmount) * 100) / 100,
+      ...(dps ? { type: 'dps', monthly, months } : {}),
       icon: (icon || '🏺').toString().slice(0, 8),
       color: typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#d98e4a'
     }
@@ -99,6 +106,10 @@ router.put('/:id', async (req, res) => {
     const idx = list.findIndex((g) => g.id === req.params.id);
     if (idx === -1) return;
     updated = { ...list[idx], ...value };
+    // Once a DPS has payments its terms are fixed, and a goal never changes kind.
+    const old = list[idx];
+    if (old.type !== 'dps') { delete updated.type; delete updated.monthly; delete updated.months; updated.targetAmount = Number(req.body.targetAmount) || old.targetAmount; }
+    else if ((old.contributions || []).length || value.type !== 'dps') Object.assign(updated, { type: 'dps', monthly: old.monthly, months: old.months, targetAmount: old.targetAmount });
     list[idx] = updated;
     data.savings = list;
     save(data);
@@ -127,10 +138,17 @@ router.post('/:id/deposit', async (req, res) => {
     if (idx === -1) return;
     const before = computeWallets(data);
     const goal = list[idx];
+    if (goal.type === 'dps' && (rounded !== goal.monthly || (goal.contributions || []).length >= goal.months)) {
+      blocked = (goal.contributions || []).length >= goal.months ? 'All installments are already paid.' : `The installment is ${goal.monthly.toFixed(2)}.`;
+      return;
+    }
     goal.currentAmount = Math.round(((goal.currentAmount || 0) + rounded) * 100) / 100;
     goal.contributions = Array.isArray(goal.contributions) ? goal.contributions : [];
+    if (!Array.isArray(data.transactions)) data.transactions = [];
+    const cat = ensureSavingsCategory(data, 'expense');
+    const transactionId = genId('tx');
     goal.contributions.push({
-      id: genId('dep'),
+      id: genId('dep'), transactionId,
       amount: rounded,
       note: (note || '').toString().slice(0, 200),
       date: localDay(req),
@@ -138,10 +156,8 @@ router.post('/:id/deposit', async (req, res) => {
     });
     updated = goal;
 
-    if (!Array.isArray(data.transactions)) data.transactions = [];
-    const cat = ensureSavingsCategory(data, 'expense');
     data.transactions.push({
-      id: genId('tx'),
+      id: transactionId,
       type: 'expense',
       amount: rounded,
       description: `Added to "${goal.name}"`,

@@ -2,6 +2,7 @@
 const path = require('path');
 const express = require('express');
 const session = require('express-session');
+const SQLiteSessionStore = require('./session-store');
 
 const { load, save } = require('./db');
 const { requireInitialized, requireAuth } = require('./middleware');
@@ -17,8 +18,8 @@ const transferRoutes = require('./routes/transfers');
 
 const PORT = process.env.PORT || 3000;
 
-// Make sure the data file (and its session secret) exists before the server
-// starts handling requests, so the session secret is stable across restarts.
+// Load encrypted application state before serving requests so the session
+// signing secret remains stable across restarts.
 const db = load();
 if (!db.sessionSecret) {
   db.sessionSecret = require('crypto').randomBytes(32).toString('hex');
@@ -36,16 +37,26 @@ const app = express();
 app.use(require('compression')()); // pages load with far less data
 app.set('trust proxy', 1); // play nicely behind a reverse proxy on the NAS
 
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '20mb' }));
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  next();
+});
+app.use('/api', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 
 app.use(
   session({
     name: 'smartbudget.sid',
     secret: process.env.SESSION_SECRET || db.sessionSecret,
+    store: (app.locals.sessionStore = new SQLiteSessionStore()),
     resave: false,
     saveUninitialized: false,
+    rolling: true,
     cookie: {
       httpOnly: true,
+      secure: 'auto',
       sameSite: 'lax',
       maxAge: 1000 * 60 * 60 * 24 * 30 // 30 days - re-enter PIN after a month
     }
@@ -86,6 +97,8 @@ app.use((err, req, res, next) => {
 });
 
 require('./autobackup').start();
+const sessionPruner = setInterval(() => { try { app.locals.sessionStore && app.locals.sessionStore.prune(); } catch (_) {} }, 60 * 60 * 1000);
+sessionPruner.unref();
 
 app.listen(PORT, () => {
   console.log(`Smart Budget listening on port ${PORT}`);

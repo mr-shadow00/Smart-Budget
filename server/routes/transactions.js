@@ -2,6 +2,7 @@
 const express = require('express');
 const { load, withLock, genId } = require('../db');
 const { computeWallets, commit, banksOf, hasBankEntries } = require('../wallets');
+const { reverseSavingsTransaction } = require('../savings-ledger');
 
 const router = express.Router();
 
@@ -20,7 +21,10 @@ function cleanMethod(m) {
 }
 
 function isValidDate(d) {
-  return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(new Date(d).getTime());
+  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const [y, m, day] = d.split('-').map(Number);
+  const parsed = new Date(Date.UTC(y, m - 1, day));
+  return parsed.getUTCFullYear() === y && parsed.getUTCMonth() === m - 1 && parsed.getUTCDate() === day;
 }
 
 function sanitizeTransaction(body) {
@@ -146,27 +150,6 @@ router.post('/', async (req, res) => {
   res.status(201).json({ transaction: tx });
 });
 
-// PUT /api/transactions/:id
-router.put('/:id', async (req, res) => {
-  const { error, value } = sanitizeTransaction(req.body);
-  if (error) return res.status(400).json({ error: 'invalid_transaction', message: error });
-
-  let updated = null;
-  let blocked = null;
-  await withLock((data) => {
-    const idx = data.transactions.findIndex((t) => t.id === req.params.id);
-    if (idx === -1) return;
-    const before = computeWallets(data);
-    updated = { ...data.transactions[idx], ...value };
-    data.transactions[idx] = updated;
-    blocked = commit(data, before);
-  });
-
-  if (blocked) return res.status(400).json({ error: 'insufficient_funds', message: blocked });
-  if (!updated) return res.status(404).json({ error: 'not_found' });
-  res.json({ transaction: updated });
-});
-
 // DELETE /api/transactions/:id
 // If this entry was an auto-generated savings deposit/withdrawal, deleting
 // it also reverses its effect on that goal's saved amount — so the goal
@@ -181,18 +164,7 @@ router.delete('/:id', async (req, res) => {
     found = true;
     const before = computeWallets(data);
 
-    if (tx.source === 'savings' && tx.goalId && Array.isArray(data.savings)) {
-      const goal = data.savings.find((g) => g.id === tx.goalId);
-      if (goal) {
-        if (tx.type === 'expense') {
-          // This entry was a deposit into the goal — reverse it.
-          goal.currentAmount = Math.max(0, Math.round(((goal.currentAmount || 0) - tx.amount) * 100) / 100);
-        } else if (tx.type === 'income') {
-          // This entry was a withdrawal from the goal — reverse it.
-          goal.currentAmount = Math.round(((goal.currentAmount || 0) + tx.amount) * 100) / 100;
-        }
-      }
-    }
+    reverseSavingsTransaction(data, tx);
 
     data.transactions.splice(idx, 1);
     blocked = commit(data, before);

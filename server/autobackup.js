@@ -2,22 +2,20 @@
 // "Download backup", so "Restore from backup" can read it.
 const fs = require('fs');
 const path = require('path');
-const { load, DATA_DIR } = require('./db');
+const { load, DATA_DIR, encrypt } = require('./db');
 
 const DIR = path.join(DATA_DIR, 'backups');
 const KEEP = 3;
 const DEFAULT_DAYS = 4;
 const DAY = 24 * 60 * 60 * 1000;
 
+// Back up every application-data field. Authentication secrets and passkeys are
+// intentionally excluded; the PIN/session credentials stay local to this install.
+const PRIVATE_KEYS = new Set(['pinHash', 'sessionSecret', 'passkeys', 'initialized']);
 const snapshot = (db) => ({
+  backupVersion: 2,
   exportedAt: new Date().toISOString(),
-  settings: db.settings,
-  categories: db.categories,
-  transactions: db.transactions,
-  savings: db.savings || [],
-  loans: db.loans || [],
-  transfers: db.transfers || [],
-  banks: db.banks || []
+  ...Object.fromEntries(Object.entries(db).filter(([key]) => !PRIVATE_KEYS.has(key)))
 });
 
 const files = () =>
@@ -36,7 +34,8 @@ function create() {
   const stamp = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
   const file = path.join(DIR, `auto-${stamp}.json`);
   fs.mkdirSync(DIR, { recursive: true });
-  fs.writeFileSync(file + '.tmp', JSON.stringify(snapshot(load()), null, 2));
+  const sealed = { encrypted: true, algorithm: 'AES-256-GCM', payload: encrypt(snapshot(load())).toString('base64') };
+  fs.writeFileSync(file + '.tmp', JSON.stringify(sealed));
   fs.renameSync(file + '.tmp', file);
   files().slice(0, -KEEP).forEach((f) => fs.unlinkSync(path.join(DIR, f)));
 }

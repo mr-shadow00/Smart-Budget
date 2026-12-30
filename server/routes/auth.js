@@ -45,6 +45,7 @@ router.post('/setup', async (req, res) => {
     data.pinHash = pinHash;
     save(data);
   });
+  await new Promise((resolve, reject) => req.session.regenerate((err) => err ? reject(err) : resolve()));
   req.session.authenticated = true;
   res.json({ ok: true });
 });
@@ -63,6 +64,7 @@ router.post('/login', loginLimiter, async (req, res) => {
   if (!ok) {
     return res.status(401).json({ error: 'wrong_pin', message: 'Incorrect PIN.' });
   }
+  await new Promise((resolve, reject) => req.session.regenerate((err) => err ? reject(err) : resolve()));
   req.session.authenticated = true;
   res.json({ ok: true });
 });

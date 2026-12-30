@@ -148,6 +148,23 @@
     $('#theme-toggle').dataset.mode = mode;
     try { localStorage.setItem('sbTheme', mode); } catch (e) { /* optional */ }
   }
+  // The new theme spreads out from the toggle button in a growing circle.
+  function revealTheme(mode) {
+    const root = document.documentElement;
+    const shown = mode === 'auto' ? (phoneLight.matches ? 'light' : 'dark') : mode;
+    if (!document.startViewTransition || shown === root.getAttribute('data-theme') ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches) { applyTheme(mode); return; }
+    const box = $('#theme-toggle').getBoundingClientRect();
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    root.classList.add('theme-reveal');
+    const vt = document.startViewTransition(() => applyTheme(mode));
+    vt.ready.then(() => root.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+      { duration: 650, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' }
+    )).catch(() => {});
+    vt.finished.finally(() => root.classList.remove('theme-reveal'));
+  }
   phoneLight.addEventListener('change', () => { if (!['light', 'dark'].includes((state.settings || {}).theme)) applyTheme('auto'); });
 
   /* ============== hide amounts, quick lock, Face ID ============== */
@@ -216,26 +233,6 @@
     root.classList.remove('amounts-out');
     await wait(600);
     swapping = false;
-  }
-
-  const LOCK_AFTER = 60 * 1000;
-  const awayTooLong = () => { const at = Number(store.get('sbAway')); return !!at && Date.now() - at > LOCK_AFTER; };
-  async function showLock(name) {
-    $$('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
-    $('#login-title').textContent = `Unlock ${name || 'your budget'}`;
-    showScreen('#screen-login');
-    initLoginScreen();
-  }
-  async function onVisibility() {
-    if (document.hidden) {
-      if ($('#screen-app').classList.contains('active')) store.set('sbAway', Date.now());
-      return;
-    }
-    const lock = awayTooLong() && $('#screen-app').classList.contains('active');
-    store.set('sbAway', 0);
-    if (!lock) return;
-    showLock(state.settings.displayName); // cover the numbers first
-    try { await api('/auth/logout', { method: 'POST' }); } catch (e) { /* PIN screen stays up */ }
   }
 
   async function unlockWithFace() {
@@ -398,6 +395,21 @@
   }
 
   /* ============== tabs ============== */
+  // One highlight per bar slides under whichever tab is active.
+  function glideNav() {
+    [$('.bn-btn.active .bn-pill'), $('.tab-btn.active')].forEach((el) => {
+      if (!el || !el.offsetWidth) return;
+      const bar = el.closest('.bottom-nav') || el.parentElement;
+      const a = el.getBoundingClientRect(), b = bar.getBoundingClientRect();
+      bar.classList.add('glide');
+      bar.style.setProperty('--gx', `${a.left - b.left - bar.clientLeft}px`);
+      bar.style.setProperty('--gy', `${a.top - b.top - bar.clientTop}px`);
+      bar.style.setProperty('--gw', `${a.width}px`);
+      bar.style.setProperty('--gh', `${a.height}px`);
+    });
+  }
+  window.addEventListener('resize', glideNav);
+
   function setActiveTab(tab) {
     // Pages slide in from the side you are heading towards.
     const order = $$('.tab-btn').map((b) => b.dataset.tab);
@@ -407,6 +419,7 @@
     $$('.bn-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     $$('.tab-pane').forEach((p) => p.classList.remove('active'));
     $('#pane-' + tab).classList.add('active');
+    glideNav();
     $('#fab-add').classList.add('hidden'); // replaced by the New entry card on Home
     $('.app-shell').classList.toggle('wide', tab === 'home');
 
@@ -541,6 +554,11 @@
 
   function goalHistory(goal) {
     const added = goal.contributions || [];
+    if (goal.type === 'dps') {
+      if (added.length >= goal.months) return `All ${goal.months} paid · ready to collect`;
+      const paid = added.some((c) => c.date.slice(0, 7) === todayStr().slice(0, 7));
+      return `${added.length} of ${goal.months} paid · ${paid ? 'this month done' : 'due this month'}`;
+    }
     if (!added.length) return 'Nothing added yet';
     const last = Math.max(...added.map((c) => c.createdAt || Date.parse(c.date)));
     const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(last).setHours(0, 0, 0, 0)) / 86400000);
@@ -631,12 +649,13 @@
     fitHomeText();
   }
 
-  /* Dot-matrix income vs expenses: two columns of dots per month. */
+  /* Shared Home-style income vs expenses chart, used on Home and Charts. */
   let barTipTimer = null;
-  function renderHomeBars(months) {
-    const wrap = $('#hm-bars');
+  function renderHomeBars(months, targetSelector = '#hm-bars') {
+    const wrap = $(targetSelector);
+    if (!wrap) return;
     const cur = state.settings.currency;
-    const W = 600, ROWS = 10, pitch = 15, r = 4.4, top = 6, H = top + ROWS * pitch + 28;
+    const W = 600, top = 6, base = 200, H = base + 28;
     const gw = W / months.length;
     const max = Math.max(1, ...months.map((m) => Math.max(m.income, m.expense)));
     const selKey = state.allTime ? null : monthKey(state.month.year, state.month.month);
@@ -646,20 +665,16 @@
       const isSel = m.key === selKey;
       const dim = selKey && !isSel ? ' dim' : '';
       svg += `<g class="hm-bar-col" data-i="${i}"><rect x="${gw * i}" y="0" width="${gw}" height="${H}" fill="transparent"/>`;
-      [[m.income, cx - 10, 'in'], [m.expense, cx + 10, 'out']].forEach(([v, x, kind]) => {
-        const lit = v > 0 ? Math.max(1, Math.round((v / max) * ROWS)) : 0;
-        for (let k = 0; k < ROWS; k++) {
-          const y = top + (ROWS - 1 - k) * pitch + r;
-          const on = k < lit;
-          svg += `<circle class="hm-cell ${on ? 'on ' + kind : 'off'}${on && isSel ? ' sel' : ''}${on ? dim : ''}" cx="${x}" cy="${y}" r="${r}"/>`;
-        }
+      [[m.income, cx - 17, 'in'], [m.expense, cx + 2, 'out']].forEach(([v, x, kind]) => {
+        const h = v > 0 ? Math.max(4, (v / max) * (base - top)) : 0;
+        svg += `<rect class="bar ${kind}${dim}" x="${x}" y="${base - h}" width="15" height="${h}" rx="4"/>`;
       });
       svg += `<text class="hm-bar-label${isSel ? ' cur' : ''}" x="${cx}" y="${H - 8}" text-anchor="middle">${escapeHtml(m.label)}</text></g>`;
     });
-    svg += '</svg><div class="hm-tip" id="hm-tip"></div>';
+    svg += '</svg><div class="hm-tip"></div>';
     wrap.innerHTML = svg;
 
-    const tip = $('#hm-tip');
+    const tip = wrap.querySelector('.hm-tip');
     const show = (g) => {
       const m = months[+g.dataset.i];
       const wr = wrap.getBoundingClientRect();
@@ -812,6 +827,13 @@
 
     // right: the month grid (always 6 weeks so the card never changes height)
     $('#hm-cal-month').textContent = monthLabel(c.year, c.month);
+    const ym = c.year * 12 + c.month;
+    const slide = c.shown === undefined ? 0 : Math.sign(ym - c.shown);
+    c.shown = ym;
+    if (slide && !calm()) requestAnimationFrame(() => {
+      const el = document.querySelector('.hm-cal-day');
+      if (el) el.parentElement.animate([{ transform: `translateX(${slide * 32}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'ease-out' });
+    });
     const lead = new Date(c.year, c.month, 1).getDay();
     let cells = '';
     for (let i = 0; i < 42; i++) {
@@ -858,9 +880,24 @@
     }).join('') : '<div class="hm-cal-empty">Nothing logged on this day.</div>';
   }
 
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let shownBalance = null, countRun = 0;
+  function countTo(el, to, cur) {
+    const from = shownBalance, run = ++countRun, start = performance.now();
+    shownBalance = to;
+    if (from === null || from === to || calm()) { el.textContent = fmtMoney(to, cur); return; }
+    const step = (now) => {
+      if (run !== countRun) return;
+      const k = Math.min(1, (now - start) / 700);
+      el.textContent = fmtMoney(from + (to - from) * (1 - Math.pow(1 - k, 3)), cur);
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
   function renderHero(summary) {
     const cur = state.settings.currency;
-    $('#hero-balance').textContent = fmtMoney(summary.balance, cur);
+    $('#hero-balance').innerHTML = moneyHtml(summary.balance, cur);
     $('#hero-income').textContent = fmtMoney(summary.income, cur);
     $('#hero-expense').textContent = fmtMoney(summary.expense, cur);
     state.wallets = { bank: summary.bankBalance, cash: summary.cashBalance };
@@ -868,7 +905,7 @@
     setBanks(summary.banks);
     $('#hero-bank').innerHTML = moneyHtml(summary.bankBalance, cur);
     $('#hero-cash').innerHTML = moneyHtml(summary.cashBalance, cur);
-    $('#hero-alltime').innerHTML = moneyHtml(summary.allTimeBalance, cur);
+    countTo($('#hero-alltime'), summary.allTimeBalance, cur);
   }
 
   /* ============== charts tab: trend line + category donut + list ============== */
@@ -914,7 +951,12 @@
       api('/transactions')
     ]);
 
-    renderTrendChart(allTx.transactions);
+    const trendMonths = last12MonthKeys().map((m) => ({
+      ...m,
+      income: sumMonth(allTx.transactions, m.key, 'income'),
+      expense: sumMonth(allTx.transactions, m.key, 'expense')
+    }));
+    renderHomeBars(trendMonths, '#trend-chart');
     renderRingChart(summary.byCategory, { type: 'expense', wrapSelector: '#category-chart', emptySelector: '#category-chart-empty', centerSub: 'Spent' });
     renderRingChart(summary.byCategory, { type: 'income', wrapSelector: '#income-chart', emptySelector: '#income-chart-empty', centerSub: 'Received' });
     renderBreakdownList(summary.byCategory, 'expense', '#expense-breakdown-list', '#expense-breakdown-empty');
@@ -927,72 +969,7 @@
     return `M${x},${yBase} L${x},${(yTop + r).toFixed(1)} Q${x},${yTop.toFixed(1)} ${(x + r).toFixed(1)},${yTop.toFixed(1)} L${(x + width - r).toFixed(1)},${yTop.toFixed(1)} Q${(x + width).toFixed(1)},${yTop.toFixed(1)} ${(x + width).toFixed(1)},${(yTop + r).toFixed(1)} L${(x + width).toFixed(1)},${yBase} Z`;
   }
 
-  function renderTrendChart(transactions) {
-    const buckets = last12MonthKeys();
-    const map = {};
-    buckets.forEach((b) => { map[b.key] = { income: 0, expense: 0 }; });
-    transactions.forEach((t) => {
-      const key = t.date.slice(0, 7);
-      if (map[key]) map[key][t.type] += t.amount;
-    });
-    const points = buckets.map((b) => ({ label: b.label, income: map[b.key].income, expense: map[b.key].expense }));
-
-    const w = 680, h = 260;
-    const padL = 44, padRight = 16, padT = 16, padB = 30;
-    const innerW = w - padL - padRight;
-    const innerH = h - padT - padB;
-    const baseY = padT + innerH;
-
-    const maxVal = Math.max(1, ...points.map((p) => Math.max(p.income, p.expense)));
-    const niceMax = maxVal <= 0 ? 1 : Math.ceil(maxVal / 5) * 5 || maxVal * 1.2;
-
-    const n = points.length;
-    const bandWidth = innerW / n;
-    const groupPad = bandWidth * 0.26;
-    const usable = bandWidth - groupPad;
-    const barWidth = usable * 0.42;
-    const barGapInner = usable * 0.16;
-    const radius = Math.min(5, barWidth / 2);
-
-    const yFor = (v) => baseY - (v / niceMax) * innerH;
-
-    const gridLines = [0, 0.25, 0.5, 0.75, 1].map((f) => {
-      const y = padT + innerH - f * innerH;
-      const val = f * niceMax;
-      return `<line class="trend-grid-line" x1="${padL}" y1="${y}" x2="${w - padRight}" y2="${y}"/>
-        <text class="trend-y-label" x="${padL - 8}" y="${y + 3}" text-anchor="end">${Math.round(val)}</text>`;
-    }).join('');
-
-    let bars = '';
-    let labels = '';
-    points.forEach((p, i) => {
-      const bandStart = padL + i * bandWidth + groupPad / 2;
-      const incomeX = bandStart;
-      const expenseX = bandStart + barWidth + barGapInner;
-      const groupCenter = bandStart + barWidth + barGapInner / 2;
-
-      if (p.income > 0) {
-        const top = Math.min(yFor(p.income), baseY - 2);
-        bars += `<path class="trend-bar-income" d="${roundedTopBarPath(incomeX, top, barWidth, baseY, radius)}"><title>${p.label}: ${fmtMoney(p.income, state.settings.currency)}</title></path>`;
-      }
-      if (p.expense > 0) {
-        const top = Math.min(yFor(p.expense), baseY - 2);
-        bars += `<path class="trend-bar-expense" d="${roundedTopBarPath(expenseX, top, barWidth, baseY, radius)}"><title>${p.label}: ${fmtMoney(p.expense, state.settings.currency)}</title></path>`;
-      }
-      labels += `<text class="trend-x-label" x="${groupCenter}" y="${h - 8}" text-anchor="middle">${p.label}</text>`;
-    });
-
-    const svg = `
-      <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">
-        ${gridLines}
-        <line x1="${padL}" y1="${baseY}" x2="${w - padRight}" y2="${baseY}" class="trend-grid-line" />
-        ${bars}
-        ${labels}
-      </svg>
-    `;
-    $('#trend-chart').innerHTML = svg;
-  }
-
+  /* ============== category chart helpers ============== */
   function categoryEntries(byCategory, type) {
     type = type || 'expense';
     return Object.entries(byCategory || {})
@@ -1034,6 +1011,7 @@
     const cx = size / 2, cy = size / 2;
 
     let rings = '';
+    const ringDashTargets = [];
     entries.forEach((e, i) => {
       const cat = findCategory(e.name, type);
       const color = cat ? cat.color : '#a24b3f';
@@ -1042,9 +1020,12 @@
       const circumference = 2 * Math.PI * r;
       const frac = Math.max(0, Math.min(1, e.amount / total));
       const dash = frac * circumference;
+      ringDashTargets.push(`${dash.toFixed(2)} ${(circumference - dash).toFixed(2)}`);
       rings += `<circle class="ring-track" cx="${cx}" cy="${cy}" r="${r}" stroke-width="${strokeWidth}"/>`;
+      // Start empty; the target dash lengths are applied after paint so the
+      // rings animate in exactly like the spending donut on the Home screen.
       rings += `<circle class="ring-arc" cx="${cx}" cy="${cy}" r="${r}" stroke="${color}" stroke-width="${strokeWidth}"
-        stroke-linecap="round" stroke-dasharray="${dash.toFixed(2)} ${(circumference - dash).toFixed(2)}"
+        stroke-linecap="round" stroke-dasharray="0 ${circumference.toFixed(2)}"
         transform="rotate(-90 ${cx} ${cy})">
         <title>${escapeHtml(e.name)}: ${fmtMoney(e.amount, state.settings.currency)}</title>
       </circle>`;
@@ -1058,6 +1039,11 @@
       </svg>
     `;
     wrapEl.innerHTML = svg;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      wrapEl.querySelectorAll('.ring-arc').forEach((arc, i) => {
+        arc.setAttribute('stroke-dasharray', ringDashTargets[i]);
+      });
+    }));
   }
 
   function renderBreakdownList(byCategory, type, listSelector, emptySelector) {
@@ -1074,20 +1060,28 @@
 
     const fallback = type === 'income' ? '#4f7a5c' : '#a24b3f';
     const max = entries[0].amount;
-    entries.forEach((e) => {
+    entries.forEach((e, i) => {
       const cat = findCategory(e.name, type);
       const color = cat ? cat.color : fallback;
       const icon = uiIcon(cat ? cat.icon : '🏷️');
+      const barWidth = (e.amount / max) * 100;
       const row = document.createElement('div');
       row.className = 'breakdown-item';
       row.innerHTML = `
         <span>${icon}</span>
         <span>${escapeHtml(e.name)}</span>
         <span class="breakdown-amount">${fmtMoney(e.amount, state.settings.currency)}</span>
-        <div class="breakdown-bar-track"><div class="breakdown-bar-fill" style="width:${(e.amount / max) * 100}%;background:${color}"></div></div>
+        <div class="breakdown-bar-track"><div class="breakdown-bar-fill" data-target-width="${barWidth}" style="width:0%;background:${color};transition-delay:${i * 55}ms"></div></div>
       `;
       listEl.appendChild(row);
     });
+    // Reveal every category bar from empty to its proportional width, with
+    // a small stagger so both income and expense breakdowns animate cleanly.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      listEl.querySelectorAll('.breakdown-bar-fill').forEach((bar) => {
+        bar.style.width = `${bar.dataset.targetWidth}%`;
+      });
+    }));
   }
 
   function fmtCompact(amount, currency) {
@@ -1222,7 +1216,7 @@
         <div class="tx-icon" style="background:${color}22">${icon}</div>
         <div class="tx-main">
           <div class="tx-desc">${escapeHtml(t.description || t.category || 'Untitled')}</div>
-          <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method, t.bankId)}${isTransfer ? '<span class="tx-transfer-tag"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg> Savings transfer</span>' : ''}</div>
+          <div class="tx-cat">${t.category && t.description && t.description !== t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method, t.bankId)}${isTransfer ? '<span class="tx-transfer-tag"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg> Savings transfer</span>' : ''}</div>
         </div>
         <div class="tx-amount ${t.type}">${fmtSigned(t.type === 'income' ? '+' : '−', t.amount, cur)}</div>
       `;
@@ -1360,7 +1354,7 @@
           <div class="tx-icon" style="background:${color}22">${icon}</div>
           <div class="tx-main">
             <div class="tx-desc">${escapeHtml(t.description || t.category || 'Untitled')}</div>
-            <div class="tx-cat">${t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method, t.bankId)}${isTransfer ? '<span class="tx-transfer-tag"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg> Savings transfer</span>' : ''}${hasNote ? '<span class="tx-note-dot">🗒️ Note</span>' : ''}</div>
+            <div class="tx-cat">${t.dpsId ? '<span class="tx-change-tag">Change</span>' : t.category && t.description && t.description !== t.category ? `<span class="tx-catname">${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method, t.bankId)}${isTransfer ? '<span class="tx-transfer-tag"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg> Savings transfer</span>' : ''}${hasNote ? '<span class="tx-note-dot">🗒️ Note</span>' : ''}</div>
           </div>
           <div class="tx-amount ${t.type}">${fmtSigned(t.type === 'income' ? '+' : '−', t.amount, state.settings.currency)}</div>
           <button class="tx-delete-btn" aria-label="Delete entry" title="Delete entry">
@@ -1369,7 +1363,7 @@
         `;
         row.querySelector('.tx-delete-btn').addEventListener('click', (e) => {
           e.stopPropagation();
-          deleteTxById(t);
+          deleteTxById(t, row);
         });
 
         let noteEl = null;
@@ -1495,20 +1489,22 @@
       const amountLine = `${fmtMoney(goal.currentAmount, state.settings.currency)} of ${fmtMoney(goal.targetAmount, state.settings.currency)}`;
 
       const card = document.createElement('div');
-      card.className = 'goal-card' + (complete ? ' goal-complete' : '') + (isNewCard ? ' goal-enter' : '');
+      card.className = 'goal-card' + (complete ? ' goal-complete' : '') + (isNewCard ? ' goal-enter' : '') + (goal.type === 'dps' ? ' goal-dps' : '');
       if (isNewCard) card.style.animationDelay = `${Math.min(index, 8) * 45}ms`;
-      const actionsHtml = complete
+      const dps = goal.type === 'dps';
+      const actionsHtml = complete && !dps
         ? `<button type="button" class="goal-complete-btn">Complete</button>`
         : `<div class="goal-action-row">
-             <button type="button" class="goal-action-btn goal-btn-fill goal-add-btn" style="background:${goal.color}">Add</button>
-             <button type="button" class="goal-action-btn goal-withdraw-btn" style="border-color:${goal.color}; color:${goal.color}">Withdraw</button>
+             <button type="button" class="goal-action-btn goal-btn-fill goal-add-btn" style="background:${goal.color}">${dps ? 'Pay' : 'Add'}</button>
+             <button type="button" class="goal-action-btn goal-withdraw-btn" style="border-color:${goal.color}; color:${goal.color}">${dps ? (complete ? 'Collect' : 'Close') : 'Withdraw'}</button>
            </div>`;
       card.innerHTML = `
         ${complete ? '<span class="goal-done-badge">✓</span>' : ''}
         <div class="goal-ring-wrap">
           ${buildGoalRing(goal, prevPct)}
-          <div class="goal-icon-center" style="background:${hexToRgba(goal.color, 0.18)}">${goal.icon || '🎯'}</div>
+          <div class="goal-icon-center" style="background:${hexToRgba(goal.color, 0.18)}">${dps ? '🗓️' : (goal.icon || '🎯')}</div>
         </div>
+        ${dps ? '<span class="goal-dps-tag">DPS</span>' : ''}
         <div class="goal-name">${escapeHtml(goal.name)}</div>
         <div class="goal-amount-line" title="${escapeHtml(amountLine)}">${escapeHtml(amountLine)}</div>
         <div class="goal-history">${escapeHtml(goalHistory(goal))}</div>
@@ -1516,21 +1512,11 @@
       `;
 
       card.addEventListener('click', () => openGoalModal(goal));
-      if (complete) {
-        card.querySelector('.goal-complete-btn').addEventListener('click', (e) => {
-          e.stopPropagation();
-          completeGoal(goal);
-        });
-      } else {
-        card.querySelector('.goal-add-btn').addEventListener('click', (e) => {
-          e.stopPropagation();
-          openDepositModal(goal, 'deposit');
-        });
-        card.querySelector('.goal-withdraw-btn').addEventListener('click', (e) => {
-          e.stopPropagation();
-          openDepositModal(goal, 'withdraw');
-        });
-      }
+      card.querySelector('.goal-complete-btn')?.addEventListener('click', (e) => { e.stopPropagation(); completeGoal(goal); });
+      const add = card.querySelector('.goal-add-btn');
+      if (add && complete) add.remove();
+      else add?.addEventListener('click', (e) => { e.stopPropagation(); openDepositModal(goal, 'deposit'); });
+      card.querySelector('.goal-withdraw-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openDepositModal(goal, 'withdraw'); });
       listEl.appendChild(card);
 
       // Animate the ring from its previous value to the new one (a
@@ -1611,6 +1597,14 @@
     $('#goal-deposit-save-btn').textContent = isWithdraw ? 'Withdraw' : 'Add money';
     $('#goal-deposit-method-label').textContent = isWithdraw ? 'Put it into' : 'Take it from';
     $('#goal-deposit-amount-label').textContent = isWithdraw ? 'Amount to withdraw' : 'Amount to add';
+    const dps = goal.type === 'dps';
+    $('#goal-deposit-amount').readOnly = dps;
+    if (dps) {
+      $('#goal-deposit-amount').value = isWithdraw ? goal.currentAmount : goal.monthly;
+      $('#goal-deposit-modal-title').textContent = isWithdraw ? `Close “${goal.name}”` : `Pay “${goal.name}”`;
+      $('#goal-deposit-save-btn').textContent = isWithdraw ? 'Close DPS' : 'Pay installment';
+      $('#goal-deposit-amount-label').textContent = isWithdraw ? 'Money you get back' : 'Installment';
+    }
     setSegMethod('#goal-deposit-method-seg', 'cash');
     showWalletHint('#goal-deposit-modal-backdrop');
     $('#goal-deposit-modal-backdrop').classList.add('open');
@@ -1620,6 +1614,14 @@
 
   async function saveDeposit() {
     const amount = parseFloat($('#goal-deposit-amount').value);
+    const goal = state.savings.find((g) => g.id === depositingGoalId);
+    const closing = depositMode === 'withdraw' && goal && goal.type === 'dps';
+    // A DPS nobody has paid into is simply removed.
+    if (closing && !goal.currentAmount) {
+      await api(`/savings/${goal.id}`, { method: 'DELETE' });
+      closeDepositModal();
+      return loadSaving();
+    }
     if (!amount || amount <= 0) {
       $('#goal-deposit-modal-error').textContent = 'Enter an amount greater than zero.';
       return;
@@ -1628,6 +1630,12 @@
     try {
       const endpoint = isWithdraw ? `/savings/${depositingGoalId}/withdraw` : `/savings/${depositingGoalId}/deposit`;
       const res = await api(endpoint, { method: 'POST', body: { amount, method: getSegMethod('#goal-deposit-method-seg'), bankId: $('#goal-deposit-bank').dataset.bank } });
+      if (closing) {
+        await api(`/savings/${goal.id}`, { method: 'DELETE' }); // history stays in the ledger
+        closeDepositModal();
+        toast('DPS closed. The money is back in your balance');
+        return loadSaving();
+      }
       const idx = state.savings.findIndex((g) => g.id === depositingGoalId);
       if (idx !== -1) state.savings[idx] = res.goal;
       closeDepositModal();
@@ -1665,6 +1673,18 @@
 
   /* ---- create/edit savings goal modal ---- */
   let editingGoalId = null;
+  let goalType = 'goal';
+  function setGoalType(type) {
+    goalType = type;
+    $$('#goal-type-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === type));
+    $('#dps-fields').hidden = type !== 'dps';
+    $('#goal-target-wrap').hidden = type === 'dps';
+    showDpsTotal();
+  }
+  function showDpsTotal() {
+    const monthly = Number($('#dps-monthly').value), months = Number($('#dps-months').value);
+    $('#dps-total').textContent = monthly > 0 && months > 0 ? `You will deposit ${fmtMoney(monthly * months, state.settings.currency)} in total.` : '';
+  }
   function openGoalModal(goal) {
     editingGoalId = goal ? goal.id : null;
     $('#goal-modal-title').textContent = goal ? 'Edit savings goal' : 'New savings goal';
@@ -1676,6 +1696,14 @@
     $('#goal-icon').value = goal ? goal.icon : '';
     $('#goal-color').value = goal ? goal.color : '#d98e4a';
     $('#goal-currency-symbol').textContent = CURRENCY_SYMBOLS[state.settings.currency] || state.settings.currency;
+    const dps = !!goal && goal.type === 'dps';
+    $('#goal-type-seg').hidden = !!goal;
+    $('#dps-monthly').value = dps ? goal.monthly : '';
+    $('#dps-months').value = dps ? goal.months : 12;
+    const fixed = dps && (goal.contributions || []).length > 0;
+    $('#dps-monthly').disabled = $('#dps-months').disabled = fixed;
+    setGoalType(dps ? 'dps' : 'goal');
+    if (dps) $('#goal-modal-title').textContent = 'Edit DPS';
     $('#goal-modal-backdrop').classList.add('open');
   }
   function closeGoalModal() { $('#goal-modal-backdrop').classList.remove('open'); }
@@ -1689,11 +1717,19 @@
       icon: $('#goal-icon').value.trim() || '🎯',
       color: $('#goal-color').value
     };
+    if (goalType === 'dps') {
+      Object.assign(body, { type: 'dps', monthly: Number($('#dps-monthly').value), months: Number($('#dps-months').value) });
+      body.targetAmount = body.monthly * body.months;
+    }
     if (!body.name) {
       $('#goal-modal-error').textContent = 'Give the goal a name.';
       return;
     }
-    if (!targetAmount || targetAmount <= 0) {
+    if (goalType === 'dps' && !(body.monthly > 0 && Number.isInteger(body.months) && body.months >= 1 && body.months <= 360)) {
+      $('#goal-modal-error').textContent = 'Set the monthly amount and 1 to 360 months.';
+      return;
+    }
+    if (goalType !== 'dps' && !(targetAmount > 0)) {
       $('#goal-modal-error').textContent = 'Set a target amount to start this goal.';
       return;
     }
@@ -1704,7 +1740,7 @@
         await api('/savings', { method: 'POST', body });
       }
       closeGoalModal();
-      toast('Savings goal saved');
+      toast(goalType === 'dps' ? 'DPS saved' : 'Savings goal saved');
       await loadSaving();
     } catch (err) {
       $('#goal-modal-error').textContent = err.message || 'Could not save goal.';
@@ -1932,7 +1968,7 @@
     $('#setting-display-name').value = state.settings.displayName;
   }
 
-  /* ============== transaction modal (add-only — editing/deleting past entries happens inline in the ledger) ============== */
+  /* ============== transaction modal (add-only) ============== */
   function openTxModal() {
     $('#tx-modal-title').textContent = 'New entry';
     $('#tx-modal-error').textContent = '';
@@ -1960,18 +1996,21 @@
     const items = state.categories.filter((c) => c.type === type);
     selectedTxCategory = selected && items.some((c) => c.name === selected) ? selected : (items[0] ? items[0].name : null);
 
+    const grid = document.createElement('div');
+    grid.className = 'cat-grid';
+    if (!items.some((c) => c.name === selectedTxCategory) && items[0]) selectedTxCategory = items[0].name;
     items.forEach((c) => {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'chip' + (c.name === selectedTxCategory ? ' active' : '');
-      chip.textContent = `${c.icon} ${c.name}`;
-      chip.addEventListener('click', () => {
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.innerHTML = `<b>${uiIcon(c.icon)}</b><span>${escapeHtml(c.name)}</span>`;
+      tile.setAttribute('aria-pressed', c.name === selectedTxCategory);
+      tile.addEventListener('click', () => {
         selectedTxCategory = c.name;
-        $$('#tx-category-chips .chip').forEach((el) => el.classList.remove('active'));
-        chip.classList.add('active');
+        [...grid.children].forEach((el) => el.setAttribute('aria-pressed', el === tile));
       });
-      wrap.appendChild(chip);
+      grid.appendChild(tile);
     });
+    wrap.appendChild(grid);
 
     // Lets you create a category you don't have yet without losing your
     // place — leaves this entry's amount/description/etc. untouched.
@@ -2006,7 +2045,13 @@
     return b ? b.name : 'Bank';
   };
 
+  async function loadDps() {
+    state.dps = (await api('/banks/dps')).accounts;
+    $$('.bank-pick').forEach(renderPicker);
+  }
+
   function setBanks(banks) {
+    loadDps().catch(() => {});
     state.banks = banks || [];
     const cur = state.settings.currency;
     $('#hm-bank-list').innerHTML = state.banks.map((b) =>
@@ -2030,28 +2075,47 @@
     const banks = state.banks || [];
     const cur = state.settings.currency;
     const manage = el.id === 'settings-bank';
+    // DPS accounts can only receive money, so they appear just in "To".
+    const dps = state.dps || [];
+    const choices = el.id === 'tx-to-bank' ? [...banks, ...dps.map((a) => ({ ...a, name: `${a.name} (DPS)`, balance: a.saved }))] : banks;
     const attr = (v) => escapeHtml(v).replace(/"/g, '&quot;');
-    if (!banks.some((b) => b.id === el.dataset.bank)) {
+    if (!choices.some((b) => b.id === el.dataset.bank)) {
       let last = '';
       try { last = localStorage.getItem('lastBank') || ''; } catch (e) { /* optional */ }
       el.dataset.bank = banks.some((b) => b.id === last) ? last : (banks[0] ? banks[0].id : '');
     }
     let html = el.dataset.label ? `<p class="bank-title">${el.dataset.label}</p>` : '';
-    html += banks.map((b) => {
+    html += choices.map((b) => {
       const name = `<span>${escapeHtml(b.name)}</span><b>${fmtMoney(b.balance, cur)}</b>`;
       if (!manage) return `<button type="button" class="bank-row" data-id="${b.id}" aria-pressed="${b.id === el.dataset.bank}">${name}</button>`;
       if (el.dataset.edit === b.id) return `<div class="bank-new"><input class="edit-name" value="${attr(b.name)}" maxlength="30" aria-label="Bank name"><button type="button" data-rename="${b.id}">Save</button><button type="button" data-act="cancel">Cancel</button><button type="button" class="danger" data-remove="${b.id}">Remove bank</button></div>`;
       return `<div class="bank-item">${name}<button type="button" data-edit="${b.id}" aria-label="Edit ${attr(b.name)}">Edit</button></div>`;
     }).join('');
     if (!manage) {
-      if (!banks.length) html += '<p class="bank-title">Add your bank in Settings.</p>';
+      if (!choices.length) html += '<p class="bank-title">Add your bank in Settings.</p>';
     } else if (el.dataset.mode === 'add') {
       const claim = state.bankUnassigned;
-      html += `<div class="bank-new"><input class="new-name" placeholder="Bank name" maxlength="30" aria-label="Bank name">${claim ? `<p class="bank-title">Your current bank money, ${fmtMoney(state.wallets.bank, cur)}, will go into this bank.</p>` : '<input class="new-opening" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Money in it now (optional)" aria-label="Money in it now">'}<button type="button" data-act="save">Add bank</button><button type="button" data-act="cancel">Cancel</button></div>`;
+      html += `<div class="bank-new"><select class="new-type text-input" aria-label="Account type"><option value="normal">Normal</option><option value="dps">DPS</option></select><input class="new-name" placeholder="Name" maxlength="30" aria-label="Name"><div class="dps-new" hidden><input class="new-months" type="number" min="1" max="360" inputmode="numeric" placeholder="For how many months" aria-label="For how many months"></div>${claim ? `<p class="bank-title">Your current bank money, ${fmtMoney(state.wallets.bank, cur)}, will go into this bank.</p>` : '<input class="new-opening" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Money in it now (optional)" aria-label="Money in it now">'}<button type="button" data-act="save">Add bank</button><button type="button" data-act="cancel">Cancel</button></div>`;
     } else {
       html += '<button type="button" class="btn btn-primary full-width" data-act="add">+ Add bank</button>';
     }
+    if (manage) {
+      html += dps.map((a) => {
+        const step = el.dataset.collectId === a.id ? Number(el.dataset.step) : 0;
+        const row = `<div class="bank-item"><span>${escapeHtml(a.name)} (DPS, ${a.months} months, due ${escapeHtml(a.due)})</span><b>${fmtMoney(a.saved, cur)}</b>${step ? '' : `<button type="button" data-ask="${a.id}">Collect</button>`}</div>`;
+        if (!step) return row;
+        if (step === 1 && !a.matured) return row + `<div class="bank-new"><p class="bank-title">This DPS is not due until ${escapeHtml(a.due)}. Collect early?</p><button type="button" data-next="${a.id}">Yes</button><button type="button" data-stop="1">No</button></div>`;
+        return row + `<div class="bank-new"><p class="bank-title">${a.matured ? 'Collect' : 'Are you sure? This closes the DPS early. Collect'} ${fmtMoney(a.saved, cur)} into:</p><select class="dps-dest text-input" aria-label="Collect into"><option value="">Cash</option>${banks.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join('')}</select><button type="button" data-collect="${a.id}">Confirm</button><button type="button" data-stop="1">Cancel</button></div>`;
+      }).join('');
+    }
     el.firstElementChild.innerHTML = `<div class="bank-box">${html}<p class="bank-error" role="alert"></p></div>`;
+    const type = el.querySelector('.new-type');
+    if (type) type.onchange = () => {
+      const isDps = type.value === 'dps';
+      el.querySelector('.dps-new').hidden = !isDps;
+      const opening = el.querySelector('.new-opening');
+      if (opening) opening.hidden = isDps;
+    };
   }
 
   async function onPickerClick(e) {
@@ -2071,8 +2135,23 @@
       renderPicker(el);
       return;
     }
+    const { ask, next, stop } = btn.dataset;
+    if (ask || next || stop) {
+      el.dataset.collectId = ask || next || '';
+      el.dataset.step = next ? '2' : '1';
+      renderPicker(el);
+      return;
+    }
     try {
-      if (remove) {
+      if (btn.dataset.collect) {
+        const to = btn.parentElement.querySelector('.dps-dest').value;
+        const d = new Date();
+        const date = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        await api(`/banks/dps/${btn.dataset.collect}/collect`, { method: 'POST', body: { method: to ? 'bank' : 'cash', bankId: to, date } });
+      } else if (act === 'save' && el.querySelector('.new-type').value === 'dps') {
+        const v = (c) => el.querySelector(c).value;
+        await api('/banks/dps', { method: 'POST', body: { name: v('.new-name'), months: Number(v('.new-months')) } });
+      } else if (remove) {
         await api(`/banks/${remove}`, { method: 'DELETE' });
       } else if (rename) {
         await api(`/banks/${rename}`, { method: 'PUT', body: { name: el.querySelector('.edit-name').value } });
@@ -2080,7 +2159,7 @@
         const opening = el.querySelector('.new-opening');
         await api('/banks', { method: 'POST', body: { name: el.querySelector('.new-name').value, opening: opening ? Number(opening.value) || 0 : 0 } });
       }
-      el.dataset.edit = el.dataset.mode = '';
+      el.dataset.edit = el.dataset.mode = el.dataset.collectId = '';
       await showWalletHint('#pane-settings');
     } catch (err) {
       el.querySelector('.bank-error').textContent = err.message || 'Could not save the bank.';
@@ -2187,7 +2266,7 @@
   }
 
   // Ledger entries can only be deleted, not edited — keeps the history honest.
-  async function deleteTxById(tx) {
+  async function deleteTxById(tx, row) {
     const isTransfer = tx.source === 'savings';
     const confirmMsg = isTransfer
       ? 'Delete this entry? It will also update the savings goal it belongs to, reversing this amount. This cannot be undone.'
@@ -2196,6 +2275,10 @@
     try {
       await api(`/transactions/${tx.id}`, { method: 'DELETE' });
       toast(isTransfer ? 'Entry deleted — savings goal updated to match' : 'Entry deleted');
+      if (row && !calm()) {
+        row.style.overflow = 'hidden';
+        await row.animate([{ height: row.offsetHeight + 'px', opacity: 1 }, { height: 0, opacity: 0, paddingTop: 0, paddingBottom: 0, marginTop: 0, marginBottom: 0 }], { duration: 280, easing: 'ease', fill: 'forwards' }).finished;
+      }
       loadHome();
     } catch (err) {
       toast(err.message || 'Could not delete entry.');
@@ -2339,13 +2422,12 @@
       const order = ['auto', 'dark', 'light'];
       const next = order[(order.indexOf(state.settings.theme) + 1) % 3];
       state.settings.theme = next;
-      applyTheme(next);
+      revealTheme(next);
       toast({ auto: 'Theme follows your phone', dark: 'Dark theme', light: 'Light theme' }[next]);
       api('/settings', { method: 'PUT', body: { theme: next } }).catch(() => {});
     });
 
     $('#privacy-toggle').addEventListener('click', togglePrivacy);
-    document.addEventListener('visibilitychange', onVisibility);
     $('#face-add').addEventListener('click', addFace);
     $('#face-remove').addEventListener('click', async () => {
       await api('/auth/passkey', { method: 'DELETE' });
@@ -2510,6 +2592,8 @@
     $('#goal-modal-close').addEventListener('click', closeGoalModal);
     $('#goal-modal-backdrop').addEventListener('click', (e) => { if (e.target.id === 'goal-modal-backdrop') closeGoalModal(); });
     $('#goal-save-btn').addEventListener('click', saveGoal);
+    $('#goal-type-seg').addEventListener('click', (e) => { const b = e.target.closest('.seg-btn'); if (b) setGoalType(b.dataset.type); });
+    ['#dps-monthly', '#dps-months'].forEach((id) => $(id).addEventListener('input', showDpsTotal));
     $('#goal-delete-btn').addEventListener('click', deleteGoal);
 
     $('#goal-deposit-modal-close').addEventListener('click', closeDepositModal);
@@ -2562,7 +2646,6 @@
 
     applyTheme(state.settings.theme);
     applyPrivacy(store.get('sbHide') === '1');
-    store.set('sbAway', 0);
     $('#app-display-name').textContent = state.settings.displayName;
 
     showScreen('#screen-app');
@@ -2579,8 +2662,6 @@
     wireEvents();
     registerServiceWorker();
     try {
-      // Reopened after being closed for a while: ask again.
-      if (awayTooLong()) await api('/auth/logout', { method: 'POST' });
       const status = await api('/auth/status');
       if (!status.initialized) {
         showScreen('#screen-setup');

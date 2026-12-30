@@ -90,6 +90,7 @@ router.post('/login/verify', limiter, async (req, res) => {
       k.counter = result.authenticationInfo.newCounter;
       save(data);
     });
+    await new Promise((resolve, reject) => req.session.regenerate((err) => err ? reject(err) : resolve()));
     req.session.authenticated = true;
     res.json({ ok: true });
   } catch (e) {

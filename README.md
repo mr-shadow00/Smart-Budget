@@ -6,7 +6,7 @@
 
 **A private, self-hosted budget tracker with charts, a calendar and savings goals, protected by a PIN.**
 
-![Node.js 20](https://img.shields.io/badge/Node.js-20-339933?logo=nodedotjs&logoColor=white)
+![Node.js 22.13+](https://img.shields.io/badge/Node.js-22-339933?logo=nodedotjs&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![ZimaOS / CasaOS](https://img.shields.io/badge/ZimaOS%20%2F%20CasaOS-ready-4c8bf5)
 
@@ -16,11 +16,11 @@
 
 ## Overview
 
-Smart Budget helps you keep track of where your money goes. You record income and expenses, see the balance for the month, look at charts of your spending, and set aside money in savings goals. All of your data stays on your own server, in a single file.
+Smart Budget helps you keep track of where your money goes. You record income and expenses, see the balance for the month, look at charts of your spending, and set aside money in savings goals. All of your application data stays on your own server in an encrypted SQLite database.
 
-The Home screen is a dashboard made of cards: your balance, income and expenses, a 12-month chart, a spending breakdown, a calendar for picking a day, and your recent activity. The same card style is used on every tab, in a dark and a light theme, and the layout adapts to phones, tablets and computers.
+The Home screen is a dashboard made of cards: your balance, income and expenses, a 12-month chart, a spending breakdown, a calendar for picking a day, and your recent activity. The same card style is used on every tab, in a dark and a light theme, and the layout adapts to phones, tablets and computers. Buttons and controls include consistent interaction feedback, keyboard focus styling and reduced-motion support.
 
-The app is protected by a 4 to 8 digit PIN that you choose the first time you open it.
+The app is protected by a 4 to 8 digit PIN that you choose the first time you open it. It stays signed in until you log out or the session expires; there is no one-minute inactivity lock.
 
 ## Screenshots
 
@@ -54,11 +54,11 @@ The app is protected by a 4 to 8 digit PIN that you choose the first time you op
   <img src="docs/screenshots/home-mobile-entry-v4.png" width="230" alt="New entry pop-up in frosted glass">
 </p>
 
-> The screenshots show invented sample data created for this documentation.
+> The screenshots use sample data.
 
 ## Features
 
-- Record income and expenses with a date, category and description. Edit or delete them later.
+- Record income and expenses with a date, category and description. Delete entries when needed.
 - A Home dashboard made of cards:
   - A balance card for the selected month, with **Expense**, **Income** and **Change** buttons, and tiles for your Cash, Bank and all-time balance.
   - Income and expenses tiles that show the change compared with last month, and tiles for money owed to you and money you owe.
@@ -74,7 +74,7 @@ The app is protected by a 4 to 8 digit PIN that you choose the first time you op
 - Savings transfers appear in the ledger, marked as savings transfers.
 - 14 currencies: USD, EUR, GBP, JPY, CAD, AUD, INR, BDT, CNY, CHF, SEK, NZD, SGD and AED.
 - Dark and light themes, and a name for your budget that you can change.
-- PIN protection. The PIN is stored as a hash, can be changed in the settings, and sessions last 30 days. After repeated failed attempts, further logins are blocked for 15 minutes.
+- PIN protection. The PIN is stored as a hash, can be changed in settings, and login sessions are stored persistently in encrypted SQLite storage for up to 30 days. Login requests are rate-limited to 20 attempts per 15 minutes per IP address. The app does not automatically lock while you are away.
 - Backup and restore as a file, and a CSV export of all transactions.
 - Installable as a web app (manifest and service worker included).
 - Charts are drawn by the app itself, with no chart library and no external requests.
@@ -85,7 +85,7 @@ The app is protected by a 4 to 8 digit PIN that you choose the first time you op
 flowchart LR
     Browser["Browser<br/>single-page interface"] -->|"PIN login (session cookie)"| Server["Express server<br/>port 3000"]
     Server --> Auth["auth, transactions,<br/>categories, savings,<br/>settings, backup"]
-    Auth --> DB[("data/db.json<br/>transactions, categories,<br/>savings, settings, PIN hash")]
+    Auth --> DB[("smart-budget.sqlite<br/>AES-256-GCM encrypted app state")]
 ```
 
 ## Project structure
@@ -94,8 +94,13 @@ flowchart LR
 smart-budget/
 ├── server/
 │   ├── index.js               Express server and session setup
-│   ├── db.js                  JSON storage and default categories
+│   ├── db.js                  Encrypted SQLite storage and migration
 │   ├── middleware.js          Authentication check
+│   ├── session-store.js       Encrypted persistent SQLite sessions
+│   ├── autobackup.js          Scheduled encrypted backups
+│   ├── savings-ledger.js      Savings transaction consistency
+│   ├── wallets.js             Wallet balance calculations
+│   ├── localday.js            Local date helpers
 │   └── routes/
 │       ├── auth.js            PIN setup, login, logout, change PIN
 │       ├── transactions.js    Transactions and monthly summary
@@ -117,7 +122,6 @@ smart-budget/
 ├── package.json
 ├── package-lock.json
 ├── Smart Budget compose.yaml  Docker Compose file for ZimaOS / CasaOS
-├── dashboard icon.txt         Link to an icon you can use on your dashboard
 ├── .gitignore
 └── docs/
     └── screenshots/           Images used in this README
@@ -125,28 +129,65 @@ smart-budget/
 
 ## Installation on ZimaOS or CasaOS
 
-The app comes as a ready-made Docker image, `mrshadow00/smart-budget:latest`. You don't need to copy any app files to the server.
+The app runs as a Docker image, `mrshadow00/smart-budget:latest`. You do not need to copy application source files to CasaOS; build and publish the image from the project source, then pull it on the server.
 
 ### 1. Add the app
 
-Import `Smart Budget compose.yaml` as a custom app (or run `docker compose -f "Smart Budget compose.yaml" up -d`). Check the settings in the file first, such as the time zone or passwords. Your data is stored in `/DATA/AppData/smart-budget/data`.
+Import `Smart Budget compose.yaml` as a custom app. The persistent data directory is `/DATA/AppData/smart-budget/data` on the CasaOS host, mounted at `/app/data` inside the container. Keep this mapping unchanged when updating.
 
 ### 2. Open it
 
 Open the app's port in your browser and finish the first-run setup.
 
-### Updating
+### Updating and first-time JSON-to-SQLite migration
 
-Use the app's check for update option, or run `docker compose -f "Smart Budget compose.yaml" pull` followed by `docker compose -f "Smart Budget compose.yaml" up -d`. The data folder is kept.
+On the first startup after updating, the app can automatically migrate an existing JSON database (`data/db.json`) into encrypted SQLite storage. **The migration runs inside the new container at application startup, not while Docker builds the image.** It only runs when `smart-budget.sqlite` does not already contain application state.
+
+Before updating, make a full copy of the entire host data directory. Do not rely only on the in-app export: the folder also contains the encryption key and any automatic backup files.
+
+1. Stop Smart Budget in CasaOS, or run `docker compose -f "Smart Budget compose.yaml" down` from the directory containing the Compose file. Do not remove `/DATA/AppData/smart-budget/data`.
+2. Copy `/DATA/AppData/smart-budget/data` to a separate safe location. For example, on the CasaOS host:
+
+   ```bash
+   cp -a /DATA/AppData/smart-budget/data \
+     "/DATA/AppData/smart-budget/data-before-update-$(date +%Y%m%d-%H%M%S)"
+   ```
+
+3. Build the image from the folder containing this Dockerfile, `package.json`, and `package-lock.json`:
+
+   ```bash
+   docker build -t mrshadow00/smart-budget:latest .
+   ```
+
+4. Publish the image to your registry (for Docker Hub):
+
+   ```bash
+   docker login
+   docker push mrshadow00/smart-budget:latest
+   ```
+
+5. On CasaOS, pull the new image and recreate the container:
+
+   ```bash
+   docker compose -f "Smart Budget compose.yaml" pull
+   docker compose -f "Smart Budget compose.yaml" up -d
+   ```
+
+6. Watch the startup logs for the successful JSON migration message, then open the app and verify the PIN, wallets, transactions, savings/contribution history, DPS accounts, banks, transfers, loans, categories and settings. Create and test a fresh backup.
+
+The app prepares an encrypted migration archive before writing the migrated state. It removes the old `db.json` only after SQLite has successfully committed the new state. If migration fails, startup stops and the original JSON is preserved. Keep the separate pre-update folder backup until you have verified the new installation and a restore. Never delete `encryption.key`; the database and encrypted automatic backups cannot be decrypted without the matching key.
+
+For later updates after the migration, repeat the stop → full data-folder copy → build/push → pull/recreate steps. Since the SQLite database already exists, the JSON migration is not repeated.
 
 ## Configuration
 
 | Variable | Default in compose | Description |
 | --- | --- | --- |
 | `PORT` | `3000` | Port inside the container. The compose file publishes it on host port `8090`. |
-| `DATA_DIR` | `/app/data` | Folder where `db.json` is stored. |
-| `TZ` | `your-time-zone` | Container time zone. Replace the placeholder with your own. |
-| `SESSION_SECRET` | not set | Optional. Key used to sign login sessions. If not set, the app generates one and keeps it in the data file. |
+| `DATA_DIR` | `/app/data` | Folder where the encrypted SQLite database and key are stored. |
+| `DATA_ENCRYPTION_KEY` | generated key file | Optional 64-character hex key. If supplied, keep it secret and back it up separately. |
+| `TZ` | `Asia/Dhaka` | Container time zone. Change it if your server uses another time zone. |
+| `SESSION_SECRET` | not set | Optional. Key used to sign login-session cookies. If not set, a persistent random secret is kept in encrypted application state. |
 
 `SESSION_SECRET` is not in the compose file. To use it, add it to the `environment` section.
 
@@ -158,7 +199,7 @@ Currency, theme and the budget name are changed inside the app, under **Settings
 2. On the Home screen, use the **Expense**, **Income** or **Change** buttons on the balance card to add an entry.
 3. Move between months with the arrows at the top of the Home screen. Tap the month name to switch between one month and all time.
 4. Pick a day in the calendar card to see what you logged on that day.
-5. Open **Charts** for trends and **Calendar** for a day-by-day view of the whole month.
+5. Open **Charts** for trends. Use the calendar card on Home for the day-by-day view of the month.
 6. Open **Categories** to add your own categories.
 7. Open **Saving** to create a goal, then use **Add** and **Withdraw** to move money in and out.
 8. Open **Loan** to record money you lent or borrowed.
@@ -166,7 +207,7 @@ Currency, theme and the budget name are changed inside the app, under **Settings
 
 ## Data and backups
 
-All data is stored in `/DATA/AppData/smart-budget/data/db.json`. Copy that file to back it up. You can also use **Download backup (.json)** in the settings, and restore it later with **Restore from backup**. **Download transactions (.csv)** exports your transactions for use in a spreadsheet.
+The database is stored at `/DATA/AppData/smart-budget/data/smart-budget.sqlite`. On first startup after upgrading, an existing `db.json` is imported automatically; an encrypted migration archive is created, and the original JSON is removed only after SQLite has committed successfully. Application state and session records are encrypted with AES-256-GCM before being written to SQLite; the SQLite table/schema metadata itself is not encrypted. The encryption key is stored separately in `encryption.key` in the same data directory (or supplied through `DATA_ENCRYPTION_KEY`). For stronger protection against theft of the whole data volume, provide `DATA_ENCRYPTION_KEY` from a secret manager/environment outside the data directory. Keep the key safe; losing it makes the database and encrypted automatic backups unreadable. Scheduled backups are encrypted with the same AES-256-GCM key. **Download backup (.json)** creates a portable plaintext export; keep that downloaded file private. Encrypted automatic backups can only be restored by an installation with the matching key. Use **Restore from backup** to restore either supported backup format. Backups include all application-data collections, including DPS, banks, transfers, savings, loans, categories, transactions, and settings. Authentication secrets and passkeys are intentionally not exported. **Download transactions (.csv)** exports your transactions for use in a spreadsheet.
 
 ## Security notes
 
@@ -176,7 +217,7 @@ All data is stored in `/DATA/AppData/smart-budget/data/db.json`. Copy that file 
 
 ## Run without Docker
 
-You need Node.js 20 or newer.
+You need Node.js 22.13 or newer.
 
 ```bash
 npm install --omit=dev
@@ -201,4 +242,4 @@ Open `http://localhost:3000`. Data is stored in a `data` folder inside the proje
 - **Savings**: every deposit and withdrawal picks Bank or Cash.
 - **Loan** tab: record a loan you gave (they owe you) or took (you owe them), each with Bank/Cash. When it is settled you choose which wallet the money goes into / comes out of.
 - **No negative money**: bank, cash and the all-time balance can never go below zero. Anything that would do that (spending, moving, saving, lending, repaying, or deleting an entry whose money was already spent) is refused with a message. "Balance this period" can still be negative.
-- Changes and loans are included in the JSON backup.
+- Changes, loans, DPS accounts and all other application-data collections are included in the JSON backup.

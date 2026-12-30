@@ -48,7 +48,20 @@ router.post('/', async (req, res) => {
   };
 
   let blocked = null;
+  let deposit = false;
   await withLock((data) => {
+    // Money moved into a DPS is an expense, so it shows in the ledger.
+    const dps = to === 'bank' && (data.dpsAccounts || []).find((a) => a.id === transfer.toBank);
+    if (dps) {
+      deposit = true;
+      const before = computeWallets(data);
+      data.transactions.push({
+        id: genId('txn'), type: 'expense', amount: transfer.amount, date, description: `Added to "${dps.name}"`,
+        category: 'Savings', note: transfer.note, method: from, bankId: transfer.fromBank, dpsId: dps.id, createdAt: transfer.createdAt
+      });
+      blocked = commit(data, before);
+      return;
+    }
     if (!Array.isArray(data.transfers)) data.transfers = [];
     const before = computeWallets(data);
     data.transfers.push(transfer);
@@ -56,7 +69,7 @@ router.post('/', async (req, res) => {
   });
   if (blocked) return res.status(400).json({ error: 'insufficient_funds', message: blocked });
 
-  res.status(201).json({ transfer });
+  res.status(201).json({ transfer: deposit ? null : transfer });
 });
 
 // DELETE /api/transfers/:id

@@ -3,11 +3,18 @@ services:
     image: mrshadow00/smart-budget:latest
     container_name: smart-budget
     restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
     ports:
       - "8090:3000"
     volumes:
+      # Keep this exact host path when upgrading so the existing JSON/SQLite
+      # database and encryption key remain available to the new container.
       - /DATA/AppData/smart-budget/data:/app/data
     environment:
-      - PORT=3000
-      - DATA_DIR=/app/data
-      - TZ=your-time-zone
+      PORT: "3000"
+      DATA_DIR: /app/data
+      TZ: Asia/Dhaka
+      # Optional: set DATA_ENCRYPTION_KEY to a 64-character hex secret kept
+      # outside the data volume. If omitted, the app creates encryption.key.
+      # DATA_ENCRYPTION_KEY: ""

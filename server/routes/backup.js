@@ -1,6 +1,6 @@
 // server/routes/backup.js
 const express = require('express');
-const { load, save, withLock } = require('../db');
+const { load, save, withLock, decrypt } = require('../db');
 const { banksOf } = require('../wallets');
 
 const path = require('path');
@@ -60,7 +60,9 @@ router.get('/export', (req, res) => {
 // when it actually needs it — keeps plain numbers and short words readable
 // in the raw file instead of every cell being quoted.
 function csvField(value) {
-  const str = value === undefined || value === null ? '' : String(value);
+  let str = value === undefined || value === null ? '' : String(value);
+  // Stop spreadsheet apps from interpreting user text as a formula.
+  if (/^[\s]*[=+@-]/.test(str)) str = `'${str}`;
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -101,7 +103,11 @@ router.get('/export.csv', (req, res) => {
 // POST /api/backup/import - replaces categories/transactions/settings.
 // The PIN is never touched by import, so you can't lock yourself out.
 router.post('/import', async (req, res) => {
-  const body = req.body || {};
+  let body = req.body || {};
+  if (body.encrypted === true && body.algorithm === 'AES-256-GCM' && typeof body.payload === 'string') {
+    try { body = decrypt(Buffer.from(body.payload, 'base64')); }
+    catch (_) { return res.status(400).json({ error: 'invalid_backup', message: 'This encrypted backup cannot be opened with this installation key.' }); }
+  }
   if (!Array.isArray(body.transactions) || !Array.isArray(body.categories)) {
     return res.status(400).json({
       error: 'invalid_backup',
@@ -109,18 +115,29 @@ router.post('/import', async (req, res) => {
     });
   }
 
+  const reserved = new Set(['pinHash', 'sessionSecret', 'passkeys', 'initialized', 'backupVersion', 'exportedAt']);
+  const arrayKeys = ['transactions', 'categories', 'savings', 'loans', 'transfers', 'dpsAccounts', 'banks'];
+  for (const key of arrayKeys) {
+    if (body[key] !== undefined && !Array.isArray(body[key])) {
+      return res.status(400).json({ error: 'invalid_backup', message: `Backup field "${key}" must be an array.` });
+    }
+  }
+  if (body.settings !== undefined && (!body.settings || typeof body.settings !== 'object' || Array.isArray(body.settings))) {
+    return res.status(400).json({ error: 'invalid_backup', message: 'Backup settings must be an object.' });
+  }
+
   await withLock((data) => {
-    data.transactions = body.transactions;
-    data.categories = body.categories;
-    // Older backups won't have a "savings" array — default to empty rather
-    // than wiping out jars that already exist for no reason.
-    data.savings = Array.isArray(body.savings) ? body.savings : (data.savings || []);
-    // Same for loans: backups made before "Owed to Me" existed keep current loans.
-    data.loans = Array.isArray(body.loans) ? body.loans : (data.loans || []);
-    data.transfers = Array.isArray(body.transfers) ? body.transfers : (data.transfers || []);
-    data.banks = Array.isArray(body.banks) ? body.banks : (data.banks || []);
-    if (body.settings && typeof body.settings === 'object') {
-      data.settings = { ...data.settings, ...body.settings };
+    // Version 2 snapshots are complete: restore every application-data field,
+    // including empty collections, while preserving local authentication.
+    if (body.backupVersion >= 2) {
+      for (const key of Object.keys(data)) {
+        if (!reserved.has(key) && !Object.prototype.hasOwnProperty.call(body, key)) delete data[key];
+      }
+    }
+    for (const [key, value] of Object.entries(body)) {
+      if (reserved.has(key)) continue;
+      if (key === 'settings') data.settings = { ...(data.settings || {}), ...value };
+      else data[key] = value;
     }
     save(data);
   });
