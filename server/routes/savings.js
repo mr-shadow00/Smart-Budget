@@ -1,5 +1,5 @@
 // server/routes/savings.js
-const express = require('express');
+const { safeRouter, isAmount } = require('../validate');
 const localDay = require('../localday');
 const { load, save, withLock, genId } = require('../db');
 const { computeWallets, commit } = require('../wallets');
@@ -9,11 +9,7 @@ function cleanMethod(m) {
   return m === 'cash' ? 'cash' : 'bank';
 }
 
-const router = express.Router();
-
-function isValidAmount(n) {
-  return typeof n === 'number' && isFinite(n) && n > 0;
-}
+const router = safeRouter();
 
 // Deposits and withdrawals move money between a goal and the person's
 // spendable balance, so each one is mirrored as a real transaction.
@@ -48,10 +44,10 @@ function sanitizeGoal(body) {
   const dps = (body || {}).type === 'dps';
   const monthly = dps ? Math.round(Number(body.monthly) * 100) / 100 : 0;
   const months = dps ? Number(body.months) : 0;
-  if (dps && (!isValidAmount(monthly) || !Number.isInteger(months) || months < 1 || months > 360)) {
+  if (dps && (!isAmount(monthly) || !Number.isInteger(months) || months < 1 || months > 360)) {
     return { error: 'DPS needs a monthly amount and 1 to 360 months' };
   }
-  if (!dps && !isValidAmount(targetAmount)) {
+  if (!dps && !isAmount(targetAmount)) {
     return { error: 'targetAmount must be a positive number' };
   }
   return {
@@ -108,7 +104,7 @@ router.put('/:id', async (req, res) => {
     updated = { ...list[idx], ...value };
     // Once a DPS has payments its terms are fixed, and a goal never changes kind.
     const old = list[idx];
-    if (old.type !== 'dps') { delete updated.type; delete updated.monthly; delete updated.months; updated.targetAmount = Number(req.body.targetAmount) || old.targetAmount; }
+    if (old.type !== 'dps') { delete updated.type; delete updated.monthly; delete updated.months; updated.targetAmount = value.type === 'dps' ? old.targetAmount : value.targetAmount; }
     else if ((old.contributions || []).length || value.type !== 'dps') Object.assign(updated, { type: 'dps', monthly: old.monthly, months: old.months, targetAmount: old.targetAmount });
     list[idx] = updated;
     data.savings = list;
@@ -124,7 +120,7 @@ router.put('/:id', async (req, res) => {
 // money is leaving spendable funds and going into this goal.
 router.post('/:id/deposit', async (req, res) => {
   const { amount, note } = req.body || {};
-  if (!isValidAmount(amount)) {
+  if (!isAmount(amount)) {
     return res.status(400).json({ error: 'invalid_amount', message: 'amount must be a positive number' });
   }
   const rounded = Math.round(amount * 100) / 100;
@@ -165,7 +161,7 @@ router.post('/:id/deposit', async (req, res) => {
       date: localDay(req),
       note: (note || '').toString().slice(0, 200),
       method,
-      bankId: String(req.body.bankId || ''),
+      bankId: method === 'bank' ? String(req.body.bankId || '') : '',
       source: 'savings',
       goalId: goal.id,
       createdAt: Date.now()
@@ -186,7 +182,7 @@ router.post('/:id/deposit', async (req, res) => {
 // is coming back into spendable funds. Can't withdraw more than is saved.
 router.post('/:id/withdraw', async (req, res) => {
   const { amount, note } = req.body || {};
-  if (!isValidAmount(amount)) {
+  if (!isAmount(amount)) {
     return res.status(400).json({ error: 'invalid_amount', message: 'amount must be a positive number' });
   }
   const rounded = Math.round(amount * 100) / 100;
@@ -218,7 +214,7 @@ router.post('/:id/withdraw', async (req, res) => {
       date: localDay(req),
       note: (note || '').toString().slice(0, 200),
       method,
-      bankId: String(req.body.bankId || ''),
+      bankId: method === 'bank' ? String(req.body.bankId || '') : '',
       source: 'savings',
       goalId: goal.id,
       createdAt: Date.now()

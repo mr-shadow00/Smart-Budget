@@ -1,11 +1,11 @@
 // server/routes/auth.js
-const express = require('express');
+const { safeRouter } = require('../validate');
 const bcrypt = require('bcryptjs');
 const rateLimit = require('express-rate-limit');
 const { load, save, withLock } = require('../db');
 const { requireAuth } = require('../middleware');
 
-const router = express.Router();
+const router = safeRouter();
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -40,11 +40,14 @@ router.post('/setup', async (req, res) => {
     return res.status(400).json({ error: 'invalid_pin', message: 'PIN must be 4-8 digits.' });
   }
   const pinHash = await bcrypt.hash(pin, 10);
-  await withLock((data) => {
+  const created = await withLock((data) => {
+    if (data.initialized) return false; // two setups at once: the first one wins
     data.initialized = true;
     data.pinHash = pinHash;
     save(data);
+    return true;
   });
+  if (!created) return res.status(409).json({ error: 'already_initialized' });
   await new Promise((resolve, reject) => req.session.regenerate((err) => err ? reject(err) : resolve()));
   req.session.authenticated = true;
   res.json({ ok: true });
@@ -77,13 +80,13 @@ router.post('/logout', (req, res) => {
 });
 
 // POST /api/auth/change-pin - requires being logged in + current pin
-router.post('/change-pin', requireAuth, async (req, res) => {
+router.post('/change-pin', loginLimiter, requireAuth, async (req, res) => {
   const db = load();
   const { currentPin, newPin } = req.body || {};
   if (!isValidPin(newPin)) {
     return res.status(400).json({ error: 'invalid_pin', message: 'New PIN must be 4-8 digits.' });
   }
-  const ok = await bcrypt.compare(currentPin || '', db.pinHash || '');
+  const ok = await bcrypt.compare(String(currentPin || ''), db.pinHash || '');
   if (!ok) {
     return res.status(401).json({ error: 'wrong_pin', message: 'Current PIN is incorrect.' });
   }

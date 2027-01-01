@@ -162,6 +162,23 @@ test('SQLite migration, encrypted persistence, backups and savings deletion rema
   assert.ok(Array.isArray(result.body.savings));
   assert.equal(Object.hasOwn(result.body, 'pinHash'), false);
 
+  // A withdrawn deposit cannot be deleted (that would create money).
+  result = await request(`/api/savings/${goalId}/deposit`, { method: 'POST', body: { amount: 25, method: 'cash' } });
+  result = await request(`/api/savings/${goalId}/withdraw`, { method: 'POST', body: { amount: 25, method: 'cash' } });
+  result = await request('/api/transactions');
+  const spent = result.body.transactions.find((tx) => tx.goalId === goalId && tx.type === 'expense');
+  result = await request(`/api/transactions/${spent.id}`, { method: 'DELETE' });
+  assert.equal(result.response.status, 400);
+
+  result = await request('/api/transfers', { method: 'POST', body: { from: 'cash', to: 'bank', amount: 1, date: '2026-02-31' } });
+  assert.equal(result.response.status, 400);
+
+  result = await request('/api/backup/import', { method: 'POST', body: { categories: [], transactions: [{ type: 'income', amount: 1 }] } });
+  assert.equal(result.response.status, 400);
+
+  result = await request('/api/auth/change-pin', { method: 'POST', body: { currentPin: 5, newPin: '9999' } });
+  assert.equal(result.response.status, 401);
+
   const sqlitePath = path.join(dataDir, 'smart-budget.sqlite');
   assert.equal(fs.existsSync(sqlitePath), true);
   const raw = fs.readFileSync(sqlitePath);

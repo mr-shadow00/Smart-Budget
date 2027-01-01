@@ -1,11 +1,11 @@
 // Face ID / fingerprint unlock with passkeys (WebAuthn). The PIN keeps working.
-const express = require('express');
+const { safeRouter } = require('../validate');
 const rateLimit = require('express-rate-limit');
 const wa = require('@simplewebauthn/server');
 const { load, save, withLock } = require('../db');
 const { requireInitialized, requireAuth } = require('../middleware');
 
-const router = express.Router();
+const router = safeRouter();
 router.use(requireInitialized);
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false });
 

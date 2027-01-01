@@ -1,8 +1,8 @@
 // server/routes/categories.js
-const express = require('express');
+const { safeRouter } = require('../validate');
 const { load, save, withLock, genId } = require('../db');
 
-const router = express.Router();
+const router = safeRouter();
 
 function sanitizeCategory(body) {
   const { name, type, color, icon } = body || {};

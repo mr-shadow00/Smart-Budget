@@ -32,7 +32,7 @@ function computeWallets(data) {
   let cash = 0;
   const move = (method, bankId, amount) => {
     if (walletOf(method) === 'cash') cash += amount;
-    else banks[bankId in banks ? bankId : first] += amount;
+    else banks[Object.hasOwn(banks, bankId) ? bankId : first] += amount;
   };
   for (const t of data.transactions || []) {
     move(t.method, t.bankId, t.type === 'income' ? t.amount : -t.amount);
@@ -72,4 +72,4 @@ function commit(data, before) {
   return null;
 }
 
-module.exports = { computeWallets, overdraftMessage, commit, walletOf, banksOf, hasBankEntries };
+module.exports = { computeWallets, commit, banksOf, hasBankEntries };

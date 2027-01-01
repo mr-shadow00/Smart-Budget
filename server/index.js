@@ -100,6 +100,13 @@ require('./autobackup').start();
 const sessionPruner = setInterval(() => { try { app.locals.sessionStore && app.locals.sessionStore.prune(); } catch (_) {} }, 60 * 60 * 1000);
 sessionPruner.unref();
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Smart Budget listening on port ${PORT}`);
 });
+// Stop promptly on "docker stop", even when node is the container's first process.
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.once(signal, () => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  });
+}

@@ -8,20 +8,12 @@
 //   borrowed  -> money enters the chosen wallet; when you repay it leaves
 //                the wallet you pick.
 // A wallet can never go below zero, so anything that would do that is refused.
-const express = require('express');
+const { safeRouter, isAmount, isDate } = require('../validate');
 const localDay = require('../localday');
 const { load, withLock, genId } = require('../db');
 const { computeWallets, commit } = require('../wallets');
 
-const router = express.Router();
-
-function isValidAmount(n) {
-  return typeof n === 'number' && isFinite(n) && n > 0;
-}
-
-function isValidDate(d) {
-  return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(new Date(d).getTime());
-}
+const router = safeRouter();
 
 function cleanMethod(m) {
   return m === 'bank' || m === 'cash' ? m : '';
@@ -36,8 +28,8 @@ function sanitizeLoan(body) {
   if (!name || typeof name !== 'string' || !name.trim()) {
     return { error: 'Enter the name of the person.' };
   }
-  if (!isValidAmount(amount)) return { error: 'amount must be a positive number' };
-  if (!isValidDate(date)) return { error: 'date must be in YYYY-MM-DD format' };
+  if (!isAmount(amount)) return { error: 'amount must be a positive number' };
+  if (!isDate(date)) return { error: 'date must be in YYYY-MM-DD format' };
   return {
     value: {
       direction: direction === 'borrowed' ? 'borrowed' : 'lent',
@@ -46,7 +38,7 @@ function sanitizeLoan(body) {
       description: (description || '').toString().trim().slice(0, 300),
       date,
       method: cleanMethod(method) || 'bank',
-      bankId: String(bankId || '')
+      bankId: cleanMethod(method) === 'cash' ? '' : String(bankId || '')
     }
   };
 }
@@ -109,7 +101,7 @@ router.post('/:id/paid', async (req, res) => {
     loan.paidBack = true;
     loan.paidBackDate = localDay(req);
     loan.settleMethod = cleanMethod((req.body || {}).method) || loan.method || 'bank';
-    loan.settleBankId = String((req.body || {}).bankId || loan.bankId || '');
+    loan.settleBankId = loan.settleMethod === 'bank' ? String((req.body || {}).bankId || loan.bankId || '') : '';
     updated = loan;
     blocked = commit(data, before);
   });

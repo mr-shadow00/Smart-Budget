@@ -1,8 +1,8 @@
 // server/routes/settings.js
-const express = require('express');
+const { safeRouter } = require('../validate');
 const { load, save, withLock } = require('../db');
 
-const router = express.Router();
+const router = safeRouter();
 
 const ALLOWED_CURRENCIES = new Set([
   'USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'INR', 'BDT', 'CNY', 'CHF', 'SEK', 'NZD', 'SGD', 'AED'

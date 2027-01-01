@@ -32,7 +32,7 @@
       .format(new Date(year, month, 1));
   }
   // The built-in Savings category is stored with an emoji; show our line icon instead.
-  const uiIcon = (i) => (i === '\u{1F3E6}' ? '<svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>' : i);
+  const uiIcon = (i) => (i === '\u{1F3E6}' ? '<svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>' : escapeHtml(i));
   const amountsHidden = () => document.documentElement.classList.contains('hide-amounts');
   function fmtMoney(amount, currency) {
     if (amountsHidden()) return `${CURRENCY_SYMBOLS[currency] || currency} ****`;
@@ -59,7 +59,7 @@
     return /^[A-Za-z]{2,}/.test(s) ? s.replace(/^([A-Za-z]{2,}[\s\u00a0]*)/, `$1${sign}`) : sign + s;
   }
   function escapeHtml(s) {
-    return (s || '').replace(/[&<>"']/g, (c) => ({
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[c]));
   }
@@ -98,6 +98,7 @@
     });
     let data = null;
     try { data = await res.json(); } catch (e) { /* no body */ }
+    if (res.status === 401 && data?.error === 'unauthenticated' && $('#screen-app').classList.contains('active')) location.reload();
     if (!res.ok) {
       const err = new Error((data && data.message) || (data && data.error) || 'Request failed');
       err.status = res.status;
@@ -119,8 +120,7 @@
     typeFilter: '',
     methodFilter: '',
     search: '',
-    editingCatId: null,
-    calendarSelectedDate: null
+    editingCatId: null
   };
 
   /* ============== toast ============== */
@@ -180,7 +180,7 @@
     store.set('sbHide', on ? '1' : '0');
   }
 
-  const AMOUNTS = '.hm-balance, .hm-sub, .hm-wallet-val, .hm-tile-val, .hm-pill, .hm-bank-list b, .bank-box b, .tx-amount, #hm-donut-val, .hm-leg-amt, .hm-cal-stat, .hm-cal-list, .owed-amount, .owed-summary-value, .goal-amount-line';
+  const AMOUNTS = '.hm-balance, .hm-sub, .hm-wallet-val, .hm-tile-val, .hm-pill, .hm-bank-list b, .bank-box b, .tx-amount, #hm-donut-val, #hm-indonut-val, .hm-leg-amt, .hm-cal-stat, .hm-cal-list, .owed-amount, .owed-summary-value, .goal-amount-line';
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   // Resolves once the screen has stopped redrawing.
   const settled = () => new Promise((done) => {
@@ -290,10 +290,6 @@
       buffer += d;
       renderDots();
     }
-    function backspace() {
-      buffer = buffer.slice(0, -1);
-      renderDots();
-    }
     function reset() {
       buffer = '';
       renderDots();
@@ -325,7 +321,7 @@
     });
 
     renderDots();
-    return { reset, backspace, submit, getValue: () => buffer };
+    return { reset };
   }
 
   /* ============== setup screen ============== */
@@ -409,6 +405,7 @@
     });
   }
   window.addEventListener('resize', glideNav);
+  document.fonts?.ready.then(glideNav);
 
   function setActiveTab(tab) {
     // Pages slide in from the side you are heading towards.
@@ -420,12 +417,10 @@
     $$('.tab-pane').forEach((p) => p.classList.remove('active'));
     $('#pane-' + tab).classList.add('active');
     glideNav();
-    $('#fab-add').classList.add('hidden'); // replaced by the New entry card on Home
     $('.app-shell').classList.toggle('wide', tab === 'home');
 
     if (tab === 'home') loadHome();
     if (tab === 'charts') loadCharts();
-    if (tab === 'calendar') loadCalendar();
     if (tab === 'categories') renderCategoryList();
     if (tab === 'saving') loadSaving();
     if (tab === 'owed') loadOwed();
@@ -459,7 +454,9 @@
       || state.categories.find((c) => c.name === name);
   }
 
+  let homeLoad = 0;
   async function loadHome() {
+    const run = ++homeLoad;
     const month = state.allTime ? '' : monthKey(state.month.year, state.month.month);
     $('#month-label').textContent = state.allTime ? 'All time' : monthLabel(state.month.year, state.month.month);
 
@@ -470,6 +467,7 @@
       api('/loans'),
       api('/transactions')
     ]);
+    if (run !== homeLoad) return;
 
     renderHero(summary);
     renderHomeExtras(summary, allTxRes.transactions || []);
@@ -644,7 +642,8 @@
       expense: sumMonth(allTx, m.key, 'expense')
     }));
     renderHomeBars(months);
-    renderHomeDonut(summary, label);
+    renderHomeDonut(summary, label, 'expense');
+    renderHomeDonut(summary, label, 'income');
     renderHomeCalendar();
     fitHomeText();
   }
@@ -659,6 +658,9 @@
     const gw = W / months.length;
     const max = Math.max(1, ...months.map((m) => Math.max(m.income, m.expense)));
     const selKey = state.allTime ? null : monthKey(state.month.year, state.month.month);
+    const drawn = JSON.stringify([months, selKey, cur, amountsHidden()]);
+    if (wrap.dataset.drawn === drawn) return;
+    wrap.dataset.drawn = drawn;
     let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Income versus expenses, last 12 months">`;
     months.forEach((m, i) => {
       const cx = gw * i + gw / 2;
@@ -714,11 +716,14 @@
   }
 
   /* Category donut: rounded, gapped segments that grow on hover. */
-  function renderHomeDonut(summary, label) {
-    $('#hm-donut-sub').textContent = label;
+  function renderHomeDonut(summary, label, type) {
+    const income = type === 'income';
+    const id = income ? '#hm-indonut' : '#hm-donut';
+    const word = income ? 'received' : 'spent';
+    $(`${id}-sub`).textContent = label;
     const cur = state.settings.currency;
     const rows = Object.entries(summary.byCategory || {})
-      .map(([name, v]) => ({ name, amount: v.expense || 0 }))
+      .map(([name, v]) => ({ name, amount: v[type] || 0 }))
       .filter((r) => r.amount > 0)
       .sort((a, b) => b.amount - a.amount);
     const total = rows.reduce((n, r) => n + r.amount, 0);
@@ -733,11 +738,11 @@
     };
     const shown = [];
     let rest = 0;
-    // Name the top four; a lone fifth is named too rather than shown as "Other".
-    const named = rows.length <= 5 ? 5 : 4;
+    // At most three lines, so the spending and income cards are the same height.
+    const named = rows.length <= 3 ? 3 : 2;
     rows.forEach((r) => {
       if (shown.length < named) {
-        const cat = findCategory(r.name, 'expense');
+        const cat = findCategory(r.name, type);
         const color = pickColor(cat && cat.color);
         used.push(color);
         shown.push({ ...r, color });
@@ -745,9 +750,14 @@
     });
     if (rest > 0) shown.push({ name: 'Other', amount: rest, color: '#7b8088' });
 
+    const box = $(id);
+    const drawn = JSON.stringify([shown, cur, amountsHidden()]);
+    if (box.dataset.drawn === drawn) return;
+    box.dataset.drawn = drawn;
+
     const SW = 18, GAP = 6, R = 58, C = 2 * Math.PI * R;
     const single = shown.length === 1;
-    let svg = `<svg viewBox="0 0 160 160" aria-label="Spending by category">`;
+    let svg = `<svg viewBox="0 0 160 160" aria-label="${income ? 'Income' : 'Spending'} by category">`;
     if (!shown.length) svg += `<circle cx="80" cy="80" r="${R}" fill="none" stroke="var(--hm-dim)" stroke-width="2" stroke-dasharray="2 8" stroke-linecap="round"/>`;
     let offset = 0;
     const finals = [];
@@ -767,24 +777,23 @@
       offset += len;
     });
     svg += '</svg>';
-    const box = $('#hm-donut');
     box.innerHTML = svg;
-    $('#hm-donut-val').textContent = fmtMoney(total, cur);
-    $('#hm-donut-lbl').textContent = 'spent';
+    $(`${id}-val`).textContent = fmtMoney(total, cur);
+    $(`${id}-lbl`).textContent = word;
     requestAnimationFrame(() => requestAnimationFrame(() => {
       box.querySelectorAll('.hm-seg').forEach((c, i) => { c.setAttribute('stroke-dasharray', finals[i]); });
     }));
 
-    const legend = $('#hm-donut-legend');
+    const legend = $(`${id}-legend`);
     legend.innerHTML = shown.length ? shown.map((r, i) => `
       <div class="hm-leg-row" data-i="${i}">
         <i class="hm-leg-dot" style="background:${r.color}"></i>
         <span class="hm-leg-name">${escapeHtml(r.name)}</span>
         <span class="hm-leg-amt">${fmtMoney(r.amount, cur)}</span>
         <span class="hm-leg-pct">${Math.round((r.amount / total) * 100)}%</span>
-      </div>`).join('') : '<div class="hm-empty-note">No spending in this period yet.</div>';
+      </div>`).join('') : `<div class="hm-empty-note">No ${income ? 'income' : 'spending'} in this period yet.</div>`;
 
-    const val = $('#hm-donut-val'), lbl = $('#hm-donut-lbl');
+    const val = $(`${id}-val`), lbl = $(`${id}-lbl`);
     const focus = (i) => {
       box.classList.add('has-hover');
       box.querySelectorAll('.hm-seg').forEach((c) => c.classList.toggle('hover', +c.dataset.i === i));
@@ -798,7 +807,7 @@
       box.querySelectorAll('.hm-seg').forEach((c) => c.classList.remove('hover'));
       legend.querySelectorAll('.hm-leg-row').forEach((c) => c.classList.remove('hover'));
       val.textContent = fmtMoney(total, cur);
-      lbl.textContent = 'spent';
+      lbl.textContent = word;
     };
     [...box.querySelectorAll('.hm-seg'), ...legend.querySelectorAll('.hm-leg-row')].forEach((el) => {
       el.addEventListener('pointerenter', () => focus(+el.dataset.i));
@@ -891,6 +900,7 @@
       const k = Math.min(1, (now - start) / 700);
       el.textContent = fmtMoney(from + (to - from) * (1 - Math.pow(1 - k, 3)), cur);
       if (k < 1) requestAnimationFrame(step);
+      else fitHomeText();
     };
     requestAnimationFrame(step);
   }
@@ -961,12 +971,6 @@
     renderRingChart(summary.byCategory, { type: 'income', wrapSelector: '#income-chart', emptySelector: '#income-chart-empty', centerSub: 'Received' });
     renderBreakdownList(summary.byCategory, 'expense', '#expense-breakdown-list', '#expense-breakdown-empty');
     renderBreakdownList(summary.byCategory, 'income', '#income-breakdown-list', '#income-breakdown-empty');
-  }
-
-  function roundedTopBarPath(x, yTop, width, yBase, radius) {
-    const r = Math.max(0, Math.min(radius, width / 2, yBase - yTop));
-    if (yBase - yTop <= 0) return '';
-    return `M${x},${yBase} L${x},${(yTop + r).toFixed(1)} Q${x},${yTop.toFixed(1)} ${(x + r).toFixed(1)},${yTop.toFixed(1)} L${(x + width - r).toFixed(1)},${yTop.toFixed(1)} Q${(x + width).toFixed(1)},${yTop.toFixed(1)} ${(x + width).toFixed(1)},${(yTop + r).toFixed(1)} L${(x + width).toFixed(1)},${yBase} Z`;
   }
 
   /* ============== category chart helpers ============== */
@@ -1084,146 +1088,6 @@
     }));
   }
 
-  function fmtCompact(amount, currency) {
-    const symbol = CURRENCY_SYMBOLS[currency] || '';
-    const n = amount || 0;
-    let str;
-    if (amountsHidden()) return '****';
-    if (n >= 1000000) str = (n / 1000000).toFixed(n % 1000000 === 0 ? 0 : 1) + 'M';
-    else if (n >= 1000) str = (n / 1000).toFixed(n % 1000 === 0 ? 0 : 1) + 'k';
-    else str = n < 10 && n % 1 !== 0 ? n.toFixed(2) : Math.round(n).toString();
-    return symbol + str;
-  }
-
-  /* ============== calendar tab: month grid + per-day detail ============== */
-  function changeCalendarMonth(delta) {
-    state.month.month += delta;
-    if (state.month.month < 0) { state.month.month = 11; state.month.year -= 1; }
-    if (state.month.month > 11) { state.month.month = 0; state.month.year += 1; }
-    state.calendarSelectedDate = null;
-    $('#calendar-day-detail').hidden = true;
-    loadCalendar();
-  }
-
-  async function loadCalendar() {
-    const { year, month } = state.month;
-    $('#calendar-month-label').textContent = monthLabel(year, month);
-
-    const key = monthKey(year, month);
-    const res = await api('/transactions?month=' + key);
-    const byDay = {};
-    res.transactions.forEach((t) => {
-      if (!byDay[t.date]) byDay[t.date] = { income: 0, expense: 0, items: [] };
-      byDay[t.date][t.type] += t.amount;
-      byDay[t.date].items.push(t);
-    });
-
-    renderCalendarGrid(year, month, byDay);
-
-    // Keep the detail panel in sync if a day from this month is selected;
-    // otherwise make sure it's hidden.
-    if (state.calendarSelectedDate && state.calendarSelectedDate.startsWith(key)) {
-      renderCalendarDayDetail(state.calendarSelectedDate, byDay[state.calendarSelectedDate]);
-    } else {
-      state.calendarSelectedDate = null;
-      $('#calendar-day-detail').hidden = true;
-    }
-  }
-
-  function renderCalendarGrid(year, month, byDay) {
-    const grid = $('#calendar-grid');
-    grid.innerHTML = '';
-
-    const firstWeekday = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const today = todayStr();
-
-    for (let i = 0; i < firstWeekday; i++) {
-      const filler = document.createElement('div');
-      filler.className = 'calendar-cell empty';
-      grid.appendChild(filler);
-    }
-
-    for (let day = 1; day <= daysInMonth; day++) {
-      const dateStr = `${year}-${pad2(month + 1)}-${pad2(day)}`;
-      const info = byDay[dateStr];
-      const cell = document.createElement('button');
-      cell.type = 'button';
-      cell.className = 'calendar-cell';
-      if (dateStr === today) cell.classList.add('is-today');
-      if (dateStr === state.calendarSelectedDate) cell.classList.add('selected');
-
-      let rows = '';
-      if (info && info.income > 0) {
-        rows += `<span class="calendar-cell-income">+${fmtCompact(info.income, state.settings.currency)}</span>`;
-      }
-      if (info && info.expense > 0) {
-        rows += `<span class="calendar-cell-expense">−${fmtCompact(info.expense, state.settings.currency)}</span>`;
-      }
-      const amountsBlock = rows ? `<span class="calendar-cell-amounts">${rows}</span>` : '';
-
-      cell.dataset.date = dateStr;
-      cell.innerHTML = `<span class="calendar-cell-day">${day}</span>${amountsBlock}`;
-      cell.addEventListener('click', () => selectCalendarDay(dateStr, byDay[dateStr]));
-      grid.appendChild(cell);
-    }
-  }
-
-  function selectCalendarDay(dateStr, info) {
-    state.calendarSelectedDate = state.calendarSelectedDate === dateStr ? null : dateStr;
-    $$('#calendar-grid .calendar-cell').forEach((c) => {
-      c.classList.toggle('selected', c.dataset.date === state.calendarSelectedDate);
-    });
-    if (!state.calendarSelectedDate) {
-      $('#calendar-day-detail').hidden = true;
-      return;
-    }
-    renderCalendarDayDetail(dateStr, info);
-  }
-
-  function renderCalendarDayDetail(dateStr, info) {
-    const cur = state.settings.currency;
-    const data = info || { income: 0, expense: 0, items: [] };
-
-    $('#calendar-day-detail').hidden = false;
-    const [y, m, d] = dateStr.split('-').map(Number);
-    $('#calendar-day-title').textContent = new Intl.DateTimeFormat(undefined, {
-      weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
-    }).format(new Date(y, m - 1, d));
-
-    $('#calendar-day-expense').textContent = fmtMoney(data.expense, cur);
-    $('#calendar-day-income').textContent = fmtMoney(data.income, cur);
-
-    const listEl = $('#calendar-day-tx-list');
-    const emptyEl = $('#calendar-day-empty');
-    listEl.innerHTML = '';
-
-    if (!data.items.length) {
-      emptyEl.style.display = 'block';
-      return;
-    }
-    emptyEl.style.display = 'none';
-
-    const items = data.items.slice().sort((a, b) => b.createdAt - a.createdAt);
-    items.forEach((t) => {
-      const cat = findCategory(t.category, t.type);
-      const isTransfer = t.source === 'savings';
-      const icon = uiIcon(cat ? cat.icon : (t.type === 'income' ? '💰' : '🧾'));
-      const color = cat ? cat.color : (t.type === 'income' ? '#4f7a5c' : '#a24b3f');
-      const row = document.createElement('div');
-      row.className = 'tx-row' + (isTransfer ? ' is-transfer' : '');
-      row.innerHTML = `
-        <div class="tx-icon" style="background:${color}22">${icon}</div>
-        <div class="tx-main">
-          <div class="tx-desc">${escapeHtml(t.description || t.category || 'Untitled')}</div>
-          <div class="tx-cat">${t.category && t.description && t.description !== t.category ? `<span>${escapeHtml(t.category)}</span>` : ''}${methodTag(t.method, t.bankId)}${isTransfer ? '<span class="tx-transfer-tag"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg> Savings transfer</span>' : ''}</div>
-        </div>
-        <div class="tx-amount ${t.type}">${fmtSigned(t.type === 'income' ? '+' : '−', t.amount, cur)}</div>
-      `;
-      listEl.appendChild(row);
-    });
-  }
-
   // Small tag showing where the money sits. Older entries have no method,
   // so they get no tag at all.
   function methodTag(method, bankId) {
@@ -1246,17 +1110,18 @@
   }
 
   let lastRenderedIds = new Set();
-  // Wide screens cap the ledger's height. Stretch it just enough that the
-  // last visible row is shown whole instead of being cut in half.
+  // Wide screens: the ledger is as tall as the column beside it. Trim the list
+  // so the last visible row is shown whole instead of being cut in half.
   function fitLedger() {
-    const card = $('.hm-ledger'), list = $('#tx-list');
-    card.style.maxHeight = '';
+    const list = $('#tx-list');
+    list.style.maxHeight = '';
     if (getComputedStyle(list).overflowY !== 'auto' || !list.clientHeight) return;
     list.scrollTop = 0;
+    const box = list.getBoundingClientRect();
     const pad = parseFloat(getComputedStyle(list).paddingBottom) || 0;
-    const edge = list.getBoundingClientRect().bottom - pad;
-    const cut = [...list.querySelectorAll('.tx-row')].find((r) => r.getBoundingClientRect().bottom > edge + 0.5);
-    if (cut) card.style.maxHeight = `${card.getBoundingClientRect().height + cut.getBoundingClientRect().bottom - edge}px`;
+    const rows = [...list.querySelectorAll('.tx-row')].map((r) => r.getBoundingClientRect().bottom);
+    const whole = rows.filter((bottom) => bottom <= box.bottom - pad + 0.5);
+    if (whole.length && whole.length < rows.length) list.style.maxHeight = `${whole.at(-1) - box.top + pad}px`;
   }
   window.addEventListener('resize', () => requestAnimationFrame(fitLedger));
 
@@ -1502,7 +1367,7 @@
         ${complete ? '<span class="goal-done-badge">✓</span>' : ''}
         <div class="goal-ring-wrap">
           ${buildGoalRing(goal, prevPct)}
-          <div class="goal-icon-center" style="background:${hexToRgba(goal.color, 0.18)}">${dps ? '🗓️' : (goal.icon || '🎯')}</div>
+          <div class="goal-icon-center" style="background:${hexToRgba(goal.color, 0.18)}">${dps ? '🗓️' : escapeHtml(goal.icon || '🎯')}</div>
         </div>
         ${dps ? '<span class="goal-dps-tag">DPS</span>' : ''}
         <div class="goal-name">${escapeHtml(goal.name)}</div>
@@ -1643,11 +1508,6 @@
         ? `${fmtMoney(amount, state.settings.currency)} withdrawn — added back to your balance`
         : `${fmtMoney(amount, state.settings.currency)} added — logged as an expense`);
       renderSavingList();
-      const updatedCard = $('#saving-list').children[idx];
-      if (updatedCard) {
-        updatedCard.classList.add('goal-flash');
-        setTimeout(() => updatedCard.classList.remove('goal-flash'), 1200);
-      }
     } catch (err) {
       $('#goal-deposit-modal-error').textContent = err.message || (isWithdraw ? 'Could not withdraw from this goal.' : 'Could not add to this goal.');
     }
@@ -1676,7 +1536,6 @@
   let goalType = 'goal';
   function setGoalType(type) {
     goalType = type;
-    $$('#goal-type-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === type));
     $('#dps-fields').hidden = type !== 'dps';
     $('#goal-target-wrap').hidden = type === 'dps';
     showDpsTotal();
@@ -1697,7 +1556,6 @@
     $('#goal-color').value = goal ? goal.color : '#d98e4a';
     $('#goal-currency-symbol').textContent = CURRENCY_SYMBOLS[state.settings.currency] || state.settings.currency;
     const dps = !!goal && goal.type === 'dps';
-    $('#goal-type-seg').hidden = !!goal;
     $('#dps-monthly').value = dps ? goal.monthly : '';
     $('#dps-months').value = dps ? goal.months : 12;
     const fixed = dps && (goal.contributions || []).length > 0;
@@ -1998,7 +1856,6 @@
 
     const grid = document.createElement('div');
     grid.className = 'cat-grid';
-    if (!items.some((c) => c.name === selectedTxCategory) && items[0]) selectedTxCategory = items[0].name;
     items.forEach((c) => {
       const tile = document.createElement('button');
       tile.type = 'button';
@@ -2152,6 +2009,7 @@
         const v = (c) => el.querySelector(c).value;
         await api('/banks/dps', { method: 'POST', body: { name: v('.new-name'), months: Number(v('.new-months')) } });
       } else if (remove) {
+        if (!confirm('Remove this bank? Any starting money in it leaves your balance.')) return;
         await api(`/banks/${remove}`, { method: 'DELETE' });
       } else if (rename) {
         await api(`/banks/${rename}`, { method: 'PUT', body: { name: el.querySelector('.edit-name').value } });
@@ -2330,8 +2188,8 @@
       if (catModalContext === 'tx') {
         // Back to the entry popup, exactly where the person left off —
         // just with the new category picked for them.
-        $$('#tx-type-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === body.type));
-        renderTxCategoryChips(body.type, body.name);
+        selectedTxCategory = body.name;
+        setTxType(body.type);
         toast('Category added');
       } else {
         toast('Category saved');
@@ -2401,16 +2259,26 @@
     reader.onload = async () => {
       try {
         const json = JSON.parse(reader.result);
+        if (!confirm('Restore this backup? It replaces your current data.')) return;
         await api('/backup/import', { method: 'POST', body: json });
         toast('Backup restored');
-        await refreshCategories();
-        loadHome();
+        setTimeout(() => location.reload(), 900);
       } catch (err) {
         toast(err.message || 'Could not restore backup');
       }
     };
     reader.readAsText(file);
   }
+
+  // Ignores repeat taps while a save is still on its way.
+  const oneAtATime = (fn) => {
+    let busy = false;
+    return async () => {
+      if (busy) return;
+      busy = true;
+      try { await fn(); } finally { busy = false; }
+    };
+  };
 
   /* ============== wire up static events ============== */
   function wireEvents() {
@@ -2454,7 +2322,7 @@
     $('#charts-income-month-next').addEventListener('click', () => changeMonth(1));
     $('#charts-income-month-label').addEventListener('click', toggleAllTime);
 
-    $('#charts-cta-btn').addEventListener('click', () => setActiveTab('charts'));
+    $$('.hm-charts-link').forEach((b) => b.addEventListener('click', () => setActiveTab('charts')));
     $('#hm-cal-prev').addEventListener('click', () => shiftHomeCalMonth(-1));
     $('#hm-cal-next').addEventListener('click', () => shiftHomeCalMonth(1));
     $('#hm-cal-today').addEventListener('click', () => { state.homeCal = null; renderHomeCalendar(); });
@@ -2474,14 +2342,6 @@
     $('#hm-add-expense').addEventListener('click', () => openAs('expense'));
     $('#hm-add-income').addEventListener('click', () => openAs('income'));
     $('#hm-add-change').addEventListener('click', () => openAs('change'));
-
-    $('#calendar-month-prev').addEventListener('click', () => changeCalendarMonth(-1));
-    $('#calendar-month-next').addEventListener('click', () => changeCalendarMonth(1));
-    $('#calendar-day-close').addEventListener('click', () => {
-      state.calendarSelectedDate = null;
-      $('#calendar-day-detail').hidden = true;
-      $$('#calendar-grid .calendar-cell').forEach((c) => c.classList.remove('selected'));
-    });
 
     $('#type-filter').addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
@@ -2513,7 +2373,6 @@
     });
 
     // tx modal
-    $('#fab-add').addEventListener('click', () => openTxModal());
     $('#tx-modal-close').addEventListener('click', closeTxModal);
     $('#tx-modal-backdrop').addEventListener('click', (e) => { if (e.target.id === 'tx-modal-backdrop') closeTxModal(); });
     $('#tx-type-seg').addEventListener('click', (e) => {
@@ -2521,12 +2380,7 @@
       if (!btn) return;
       setTxType(btn.dataset.type);
     });
-    $('#tx-direction-seg').addEventListener('click', (e) => {
-      const btn = e.target.closest('.seg-btn');
-      if (!btn) return;
-      $$('#tx-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
-    });
-    $('#tx-save-btn').addEventListener('click', saveTx);
+    $('#tx-save-btn').addEventListener('click', oneAtATime(saveTx));
     $$('.bank-pick').forEach((el) => el.addEventListener('click', onPickerClick));
     $('#tx-direction-seg').addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
@@ -2559,7 +2413,7 @@
       $$('#loan-direction-seg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
       applyLoanDirection();
     });
-    $('#loan-save-btn').addEventListener('click', saveLoan);
+    $('#loan-save-btn').addEventListener('click', oneAtATime(saveLoan));
     $('#settle-modal-close').addEventListener('click', closeSettleModal);
     $('#settle-modal-backdrop').addEventListener('click', (e) => { if (e.target.id === 'settle-modal-backdrop') closeSettleModal(); });
     $('#settle-method-seg').addEventListener('click', (e) => {
@@ -2567,7 +2421,7 @@
       if (!btn) return;
       setSegMethod('#settle-method-seg', btn.dataset.method);
     });
-    $('#settle-save-btn').addEventListener('click', confirmSettle);
+    $('#settle-save-btn').addEventListener('click', oneAtATime(confirmSettle));
     $('#goal-deposit-method-seg').addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
       if (!btn) return;
@@ -2584,22 +2438,22 @@
     $('#add-category-btn').addEventListener('click', () => openCatModal(null));
     $('#cat-modal-close').addEventListener('click', closeCatModal);
     $('#cat-modal-backdrop').addEventListener('click', (e) => { if (e.target.id === 'cat-modal-backdrop') closeCatModal(); });
-    $('#cat-save-btn').addEventListener('click', saveCat);
+    $('#cat-save-btn').addEventListener('click', oneAtATime(saveCat));
     $('#cat-delete-btn').addEventListener('click', deleteCat);
 
     // savings goals
     $('#add-saving-btn').addEventListener('click', () => openGoalModal(null));
     $('#goal-modal-close').addEventListener('click', closeGoalModal);
     $('#goal-modal-backdrop').addEventListener('click', (e) => { if (e.target.id === 'goal-modal-backdrop') closeGoalModal(); });
-    $('#goal-save-btn').addEventListener('click', saveGoal);
-    $('#goal-type-seg').addEventListener('click', (e) => { const b = e.target.closest('.seg-btn'); if (b) setGoalType(b.dataset.type); });
+    $('#goal-save-btn').addEventListener('click', oneAtATime(saveGoal));
     ['#dps-monthly', '#dps-months'].forEach((id) => $(id).addEventListener('input', showDpsTotal));
     $('#goal-delete-btn').addEventListener('click', deleteGoal);
 
     $('#goal-deposit-modal-close').addEventListener('click', closeDepositModal);
     $('#goal-deposit-modal-backdrop').addEventListener('click', (e) => { if (e.target.id === 'goal-deposit-modal-backdrop') closeDepositModal(); });
-    $('#goal-deposit-save-btn').addEventListener('click', saveDeposit);
-    $('#goal-deposit-amount').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveDeposit(); });
+    const deposit = oneAtATime(saveDeposit);
+    $('#goal-deposit-save-btn').addEventListener('click', deposit);
+    $('#goal-deposit-amount').addEventListener('keydown', (e) => { if (e.key === 'Enter') deposit(); });
 
     // settings
     $('#save-settings-btn').addEventListener('click', async () => {

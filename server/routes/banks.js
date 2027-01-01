@@ -1,8 +1,8 @@
 // Bank accounts: add, rename, remove.
-const express = require('express');
+const { safeRouter, isDate } = require('../validate');
 const { load, withLock, save, genId } = require('../db');
 const { banksOf, hasBankEntries, computeWallets, commit } = require('../wallets');
-const router = express.Router();
+const router = safeRouter();
 const clean = (s) => (s || '').toString().trim().slice(0, 30);
 const fail = (res, message) => res.status(400).json({ error: 'invalid_bank', message });
 const taken = (list, name, id) => list.some((b) => b.id !== id && b.name.toLowerCase() === name.toLowerCase());
@@ -45,7 +45,7 @@ router.post('/dps', async (req, res) => {
 // Closes a DPS: the saved money returns to cash or a bank as income.
 router.post('/dps/:id/collect', async (req, res) => {
   const { method, bankId, date } = req.body || {};
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return fail(res, 'Pick a date.');
+  if (!isDate(date)) return fail(res, 'Pick a date.');
   const error = await withLock((data) => {
     const a = (data.dpsAccounts || []).find((x) => x.id === req.params.id);
     if (!a) return 'DPS not found.';
@@ -71,7 +71,7 @@ router.post('/', async (req, res) => {
   const bank = { id: genId('bank'), name, opening };
   const ok = await withLock((data) => {
     const list = banksOf(data);
-    if (taken(list, name)) return false;
+    if (taken([...list, ...(data.dpsAccounts || [])], name)) return false;
     // The first bank takes over the existing bank money, so don't add it twice.
     if (!list.length && hasBankEntries(data)) bank.opening = 0;
     data.banks = [...list, bank];
@@ -89,7 +89,7 @@ router.put('/:id', async (req, res) => {
     const list = banksOf(data);
     const bank = list.find((b) => b.id === req.params.id);
     if (!bank) return 'Bank not found.';
-    if (taken(list, name, bank.id)) return 'You already have a bank with that name.';
+    if (taken([...list, ...(data.dpsAccounts || [])], name, bank.id)) return 'You already have a bank with that name.';
     bank.name = name;
     data.banks = list;
     save(data);
@@ -104,8 +104,10 @@ router.delete('/:id', async (req, res) => {
   const id = req.params.id;
   const error = await withLock((data) => {
     const list = banksOf(data);
-    const used = [...(data.transactions || []), ...(data.transfers || []), ...(data.loans || [])]
-      .some((x) => [x.bankId, x.fromBank, x.toBank, x.settleBankId].includes(id));
+    // A bank id saved on a cash entry (older versions did that) does not count.
+    const used = (data.transactions || []).some((t) => t.method === 'bank' && t.bankId === id)
+      || (data.transfers || []).some((t) => (t.from === 'bank' && t.fromBank === id) || (t.to === 'bank' && t.toBank === id))
+      || (data.loans || []).some((l) => (l.method !== 'cash' && l.bankId === id) || (l.paidBack && l.settleMethod !== 'cash' && l.settleBankId === id));
     if (used || (list[0] && list[0].id === id && hasBankEntries(data))) return 'This bank has history, so it cannot be removed.';
     data.banks = list.filter((b) => b.id !== id);
     save(data);

@@ -1,37 +1,26 @@
 // server/routes/transactions.js
-const express = require('express');
+const { safeRouter, isAmount, isDate } = require('../validate');
 const { load, withLock, genId } = require('../db');
 const { computeWallets, commit, banksOf, hasBankEntries } = require('../wallets');
-const { reverseSavingsTransaction } = require('../savings-ledger');
+const { reverseSavingsTransaction, whyNotDeletable } = require('../savings-ledger');
 
-const router = express.Router();
-
-function isValidAmount(n) {
-  return typeof n === 'number' && isFinite(n) && n > 0;
-}
+const router = safeRouter();
 
 function isValidType(t) {
   return t === 'income' || t === 'expense';
 }
 
-// "bank" or "cash" is only a label showing where the money sits. It never
-// changes any totals. Older entries have no method, so it is optional.
+// Which wallet the entry uses (see server/wallets.js). Older entries have no
+// method, so it is optional.
 function cleanMethod(m) {
   return m === 'bank' || m === 'cash' ? m : '';
-}
-
-function isValidDate(d) {
-  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
-  const [y, m, day] = d.split('-').map(Number);
-  const parsed = new Date(Date.UTC(y, m - 1, day));
-  return parsed.getUTCFullYear() === y && parsed.getUTCMonth() === m - 1 && parsed.getUTCDate() === day;
 }
 
 function sanitizeTransaction(body) {
   const { type, amount, description, category, date, note, method, bankId } = body || {};
   if (!isValidType(type)) return { error: 'type must be "income" or "expense"' };
-  if (!isValidAmount(amount)) return { error: 'amount must be a positive number' };
-  if (!isValidDate(date)) return { error: 'date must be in YYYY-MM-DD format' };
+  if (!isAmount(amount)) return { error: 'amount must be a positive number' };
+  if (!isDate(date)) return { error: 'date must be in YYYY-MM-DD format' };
   return {
     value: {
       type,
@@ -157,11 +146,14 @@ router.post('/', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   let found = false;
   let blocked = null;
+  let refused = null;
   await withLock((data) => {
     const idx = data.transactions.findIndex((t) => t.id === req.params.id);
     if (idx === -1) return;
     const tx = data.transactions[idx];
     found = true;
+    refused = whyNotDeletable(data, tx);
+    if (refused) return;
     const before = computeWallets(data);
 
     reverseSavingsTransaction(data, tx);
@@ -169,6 +161,7 @@ router.delete('/:id', async (req, res) => {
     data.transactions.splice(idx, 1);
     blocked = commit(data, before);
   });
+  if (refused) return res.status(400).json({ error: 'insufficient_funds', message: refused });
   if (blocked) {
     return res.status(400).json({
       error: 'insufficient_funds',

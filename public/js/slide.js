@@ -78,6 +78,5 @@
     // The app renames the button when the entry type changes or a form opens.
     new MutationObserver(name).observe(button, { childList: true });
     name();
-    button.closest('.modal-backdrop')?.addEventListener('transitionend', (e) => { if (!e.currentTarget.classList.contains('open')) reset(); });
   });
 })();

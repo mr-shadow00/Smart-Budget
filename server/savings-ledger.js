@@ -29,4 +29,15 @@ function reverseSavingsTransaction(data, tx) {
   }
 }
 
-module.exports = { reverseSavingsTransaction };
+// Removing a deposit refunds it, so it must not already have been paid back out.
+function whyNotDeletable(data, tx) {
+  const spent = "Can't delete this deposit: its money was already withdrawn.";
+  if (tx.type !== 'expense') return null;
+  if (tx.dpsId) return (data.dpsAccounts || []).some((a) => a.id === tx.dpsId) ? null : spent;
+  if (tx.source !== 'savings') return null;
+  const goal = (data.savings || []).find((g) => g.id === tx.goalId);
+  if (goal) return (goal.currentAmount || 0) + 0.004 < tx.amount ? spent : null;
+  return (data.transactions || []).some((t) => t.goalId === tx.goalId && t.type === 'income') ? spent : null;
+}
+
+module.exports = { reverseSavingsTransaction, whyNotDeletable };

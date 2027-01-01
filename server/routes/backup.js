@@ -1,12 +1,12 @@
 // server/routes/backup.js
-const express = require('express');
+const { safeRouter } = require('../validate');
 const { load, save, withLock, decrypt } = require('../db');
 const { banksOf } = require('../wallets');
 
 const path = require('path');
 const auto = require('../autobackup');
 const { snapshot } = auto;
-const router = express.Router();
+const router = safeRouter();
 
 // GET /api/backup/export - downloads everything except the PIN hash
 const status = () => ({ intervalDays: auto.daysSetting(load()), keep: auto.KEEP, backups: auto.list() });
@@ -124,6 +124,18 @@ router.post('/import', async (req, res) => {
   }
   if (body.settings !== undefined && (!body.settings || typeof body.settings !== 'object' || Array.isArray(body.settings))) {
     return res.status(400).json({ error: 'invalid_backup', message: 'Backup settings must be an object.' });
+  }
+
+  // One broken record would stop every page from loading, so check before replacing anything.
+  const isRecord = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  const dated = (x) => typeof x.amount === 'number' && Number.isFinite(x.amount) && typeof x.date === 'string';
+  const broken = arrayKeys.some((key) => (body[key] || []).some((x) => !isRecord(x)))
+    || [...body.transactions, ...(body.loans || []), ...(body.transfers || [])].some((x) => !dated(x))
+    || body.transactions.some((t) => t.type !== 'income' && t.type !== 'expense');
+  if (broken) return res.status(400).json({ error: 'invalid_backup', message: 'This backup contains damaged entries, so nothing was changed.' });
+  // Colours go straight into the page, so only plain hex colours are accepted.
+  for (const x of [...body.categories, ...(body.savings || [])]) {
+    if (!/^#[0-9a-fA-F]{6}$/.test(x.color)) x.color = '#d98e4a';
   }
 
   await withLock((data) => {

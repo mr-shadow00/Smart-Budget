@@ -2,15 +2,11 @@
 // "Change": moving money between bank and cash (e.g. withdrawing from an
 // ATM). It is NOT income or expense, so it never touches period totals or
 // the all-time balance - it only shifts money between the two wallets.
-const express = require('express');
+const { safeRouter, isAmount, isDate } = require('../validate');
 const { load, withLock, genId } = require('../db');
 const { computeWallets, commit } = require('../wallets');
 
-const router = express.Router();
-
-function isValidDate(d) {
-  return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(new Date(d).getTime());
-}
+const router = safeRouter();
 
 // GET /api/transfers?month=YYYY-MM
 router.get('/', (req, res) => {
@@ -28,10 +24,10 @@ router.post('/', async (req, res) => {
   if (!ok(from) || !ok(to) || (from === to && (from !== 'bank' || !fromBank || !toBank || fromBank === toBank))) {
     return res.status(400).json({ error: 'invalid_transfer', message: 'Choose two different places to move money between.' });
   }
-  if (typeof amount !== 'number' || !isFinite(amount) || amount <= 0) {
+  if (!isAmount(amount)) {
     return res.status(400).json({ error: 'invalid_transfer', message: 'amount must be a positive number' });
   }
-  if (!isValidDate(date)) {
+  if (!isDate(date)) {
     return res.status(400).json({ error: 'invalid_transfer', message: 'date must be in YYYY-MM-DD format' });
   }
 

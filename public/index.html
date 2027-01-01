@@ -151,6 +151,9 @@
             <div class="hm-bars-wrap" id="hm-bars"></div>
           </div>
 
+          <!-- Right column on computers; on phones its cards join the single column -->
+          <div class="hm-right">
+
           <!-- Spending donut -->
           <div class="hm-card hm-donut-card">
             <div class="hm-card-head">
@@ -158,7 +161,7 @@
                 <div class="hm-card-title">Spending by category</div>
                 <div class="hm-card-sub" id="hm-donut-sub">This period</div>
               </div>
-              <button class="hm-link" id="charts-cta-btn" type="button">Charts ›</button>
+              <button class="hm-link hm-charts-link" type="button">Charts ›</button>
             </div>
             <div class="hm-donut-body">
               <div class="hm-donut" id="hm-donut"></div>
@@ -168,6 +171,27 @@
                   <span id="hm-donut-lbl">spent</span>
                 </div>
                 <div class="hm-donut-legend" id="hm-donut-legend"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Income donut -->
+          <div class="hm-card hm-donut-card hm-indonut-card">
+            <div class="hm-card-head">
+              <div>
+                <div class="hm-card-title">Income by category</div>
+                <div class="hm-card-sub" id="hm-indonut-sub">This period</div>
+              </div>
+              <button class="hm-link hm-charts-link" type="button">Charts ›</button>
+            </div>
+            <div class="hm-donut-body">
+              <div class="hm-donut" id="hm-indonut"></div>
+              <div class="hm-donut-right">
+                <div class="hm-donut-total">
+                  <b id="hm-indonut-val">0</b>
+                  <span id="hm-indonut-lbl">received</span>
+                </div>
+                <div class="hm-donut-legend" id="hm-indonut-legend"></div>
               </div>
             </div>
           </div>
@@ -211,6 +235,8 @@
             </div>
           </div>
 
+          </div>
+
           <!-- Ledger -->
           <div class="hm-card hm-ledger">
             <div class="hm-card-head hm-ledger-head">
@@ -233,7 +259,7 @@
             <div id="tx-list" class="tx-list"></div>
             <div id="tx-empty" class="empty-state">
               <div class="empty-emoji">🧾</div>
-              <p>No entries yet for this period.<br>Tap the + button to log one.</p>
+              <p>No entries yet for this period.<br>Use Expense or Income above to add one.</p>
             </div>
           </div>
 
@@ -300,46 +326,6 @@
             <div id="expense-breakdown-list" class="breakdown-list"></div>
             <div id="expense-breakdown-empty" class="muted-note">Nothing spent this period yet.</div>
           </div>
-        </div>
-
-      </section>
-
-      <!-- ---- CALENDAR TAB ---- -->
-      <section class="tab-pane" id="pane-calendar">
-
-        <div class="chart-card">
-          <div class="chart-card-head">
-            <div class="section-title" style="margin-bottom:0">Daily spending</div>
-            <div class="period-nav-center" id="calendar-period-nav">
-              <button class="month-nav-mini" id="calendar-month-prev" aria-label="Previous month">‹</button>
-              <button class="month-label-mini" id="calendar-month-label" type="button">June 2026</button>
-              <button class="month-nav-mini" id="calendar-month-next" aria-label="Next month">›</button>
-            </div>
-          </div>
-
-          <div class="calendar-weekday-row">
-            <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
-          </div>
-          <div id="calendar-grid" class="calendar-grid"></div>
-        </div>
-
-        <div class="chart-card" id="calendar-day-detail" hidden>
-          <div class="chart-card-head">
-            <div class="section-title" id="calendar-day-title" style="margin-bottom:0">Selected day</div>
-            <button class="icon-btn" id="calendar-day-close" aria-label="Close">✕</button>
-          </div>
-          <div class="hero-stats" style="margin-bottom:14px">
-            <div class="hero-stat out">
-              <span class="hero-stat-label">Spent</span>
-              <span class="hero-stat-value" id="calendar-day-expense">$0.00</span>
-            </div>
-            <div class="hero-stat in">
-              <span class="hero-stat-label">Received</span>
-              <span class="hero-stat-value" id="calendar-day-income">$0.00</span>
-            </div>
-          </div>
-          <div id="calendar-day-tx-list" class="tx-list"></div>
-          <div id="calendar-day-empty" class="muted-note">No entries logged for this day.</div>
         </div>
 
       </section>
@@ -452,7 +438,6 @@
 
     </main>
 
-    <button class="fab hidden" id="fab-add" aria-label="Add entry">+</button>
     <nav class="bottom-nav" id="bottom-nav">
       <button class="bn-btn active" data-tab="home">
         <span class="bn-pill">
@@ -591,10 +576,6 @@
     <div class="modal-header">
       <h2 id="goal-modal-title">New savings goal</h2>
       <button class="icon-btn" id="goal-modal-close" aria-label="Close">✕</button>
-    </div>
-
-    <div class="seg" id="goal-type-seg">
-      <button type="button" class="seg-btn active" data-type="goal">Savings goal</button>
     </div>
 
     <label class="field-label">Name</label>
